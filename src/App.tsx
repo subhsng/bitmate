@@ -1,64 +1,134 @@
 const DEFAULT_SUPABASE_URL = "https://kevwqyibeycbirbushfn.supabase.co/rest/v1/";
 const DEFAULT_SUPABASE_ANON_KEY = "sb_publishable_s3H5tRT7Mzx7KLo7dO89Jg_7Ngwcl3Z";
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
-  Home,
+  LayoutDashboard,
   Calendar,
   Sliders,
+  GraduationCap,
   BookOpen,
-  CheckSquare,
-  FileText,
   User,
   Shield,
   Plus,
   Trash2,
   Edit3,
-  Download,
-  Upload,
-  Search,
-  AlertTriangle,
   Check,
   X,
+  AlertTriangle,
+  Download,
+  Upload,
+  FileText,
+  ExternalLink,
+  Copy,
+  Search,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Award,
-  ExternalLink,
-  Copy,
-  RefreshCw,
-  LogOut,
   LogIn,
+  LogOut,
   Cloud,
   CloudOff,
-  Smartphone,
-  Database,
+  RefreshCw,
   Megaphone,
-  Eye,
-  Scissors,
-  Layers,
-  GraduationCap,
-  CheckCircle2,
-  XCircle,
-  MinusCircle,
+  Database,
   ArrowLeft,
-  Sparkles,
   Lock,
+  Mail,
+  Smartphone,
+  CheckCircle2,
+  Filter,
 } from "lucide-react";
 
 // ============================================================================
 // 1. SUPABASE CONFIGURATION (Pre-fill before deploying, or leave blank for offline)
 // ============================================================================
 const STORAGE_BUCKET = "pyq-notes";
-const STORAGE_KEY = "bitmate_workspace_v2";
-const RESOURCES_KEY = "bitmate_local_resources_v2";
-const SPONSORS_KEY = "bitmate_local_sponsors_v2";
-const AUTH_KEY = "bitmate_auth_session_v2";
-const SUPABASE_CFG_KEY = "bitmate_supabase_cfg_v2";
-const PWA_DISMISSED_KEY = "bitmate_pwa_banner_dismissed_v2";
+const STORAGE_KEY = "bitmate_workspace_v3";
+const RESOURCES_KEY = "bitmate_local_resources_v3";
+const SPONSORS_KEY = "bitmate_local_sponsors_v3";
+const SITE_SETTINGS_KEY = "bitmate_site_settings_v3";
+const AUTH_KEY = "bitmate_auth_session_v3";
+const SUPABASE_CFG_KEY = "bitmate_supabase_cfg_v3";
+const PWA_DISMISSED_KEY = "bitmate_pwa_banner_dismissed_v3";
+
+const WEEKDAYS = [
+  { id: 1, short: "Mon", label: "Monday" },
+  { id: 2, short: "Tue", label: "Tuesday" },
+  { id: 3, short: "Wed", label: "Wednesday" },
+  { id: 4, short: "Thu", label: "Thursday" },
+  { id: 5, short: "Fri", label: "Friday" },
+  { id: 6, short: "Sat", label: "Saturday" },
+];
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const RESOURCE_CATEGORIES = ["PYQ Papers", "Lecture Notes", "Lab Manuals", "Formula Sheets"];
+
+const GRADE_POINTS = {
+  O: 10,
+  "A+": 9,
+  A: 8,
+  "B+": 7,
+  B: 6,
+  C: 5,
+  P: 4,
+  F: 0,
+};
 
 // ============================================================================
-// 2. UTILITIES & DATE HELPERS
+// 2. DATE, MATH & FORMAT UTILITIES
 // ============================================================================
+function uid(prefix = "id") {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function formatDateKey(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseDateKey(dateStr) {
+  if (!dateStr) return new Date();
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function addDays(dateStr, days) {
+  const dt = parseDateKey(dateStr);
+  dt.setDate(dt.getDate() + days);
+  return formatDateKey(dt);
+}
+
+function daysBetween(startStr, endStr) {
+  const a = parseDateKey(startStr);
+  const b = parseDateKey(endStr);
+  return Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function formatShortDate(dateStr) {
+  const dt = parseDateKey(dateStr);
+  return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+}
+
+function formatFullDate(dateStr) {
+  const dt = parseDateKey(dateStr);
+  return dt.toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function normalizeSupabaseUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return "";
   const trimmed = rawUrl.trim();
@@ -75,121 +145,63 @@ function normalizeSupabaseUrl(rawUrl) {
   }
 }
 
-function formatDateKey(date) {
-  const d = new Date(date);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function calcSafeBunksNow(present, total, threshold) {
+  if (total <= 0) return 0;
+  const pct = (present / total) * 100;
+  if (pct < threshold) return 0;
+  return Math.max(0, Math.floor((present * 100) / threshold - total));
 }
 
-function parseDateKey(str) {
-  const [y, m, d] = (str || "").split("-").map(Number);
-  return new Date(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0, 0);
-}
-
-function addDays(dateStr, delta) {
-  const d = parseDateKey(dateStr);
-  d.setDate(d.getDate() + delta);
-  return formatDateKey(d);
-}
-
-function daysBetween(fromStr, toStr) {
-  const a = parseDateKey(fromStr);
-  const b = parseDateKey(toStr);
-  return Math.round((b - a) / 86400000);
-}
-
-function formatReadableDate(dateStr) {
-  const d = parseDateKey(dateStr);
-  return d.toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-}
-
-function getDayOfWeek(dateStr) {
-  // 0 = Sun, 1 = Mon ... 6 = Sat
-  return parseDateKey(dateStr).getDay();
-}
-
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WEEKDAYS = [
-  { id: 1, label: "Mon", full: "Monday" },
-  { id: 2, label: "Tue", full: "Tuesday" },
-  { id: 3, label: "Wed", full: "Wednesday" },
-  { id: 4, label: "Thu", full: "Thursday" },
-  { id: 5, label: "Fri", full: "Friday" },
-  { id: 6, label: "Sat", full: "Saturday" },
-];
-
-const GRADE_POINTS = {
-  O: 10,
-  "A+": 9,
-  A: 8,
-  "B+": 7,
-  B: 6,
-  C: 5,
-  P: 4,
-  F: 0,
-};
-
-const RESOURCE_CATEGORIES = [
-  "PYQ Papers",
-  "Lecture Notes",
-  "Lab Manuals",
-  "Formula Sheets",
-];
-
-function uid(prefix = "id") {
-  return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
-}
-
-function formatBytes(bytes) {
-  if (!bytes || bytes <= 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function calcRecoveryClasses(present, total, threshold) {
+  if (total <= 0) return 0;
+  const pct = (present / total) * 100;
+  if (pct >= threshold) return 0;
+  const denom = 100 - threshold;
+  if (denom <= 0) return 0;
+  return Math.max(0, Math.ceil((threshold * total - 100 * present) / denom));
 }
 
 // ============================================================================
 // 3. ZERO-DEPENDENCY SUPABASE REST / AUTH / STORAGE ADAPTER
 // ============================================================================
-function createSupabaseAdapter(rawUrl, anonKey) {
+function createSupabaseAdapter(rawUrl, rawAnonKey) {
   const baseUrl = normalizeSupabaseUrl(rawUrl);
-  const key = (anonKey || "").trim();
-  const isConfigured = Boolean(baseUrl && key);
+  const anonKey = (rawAnonKey || "").trim();
+  const isConfigured = Boolean(baseUrl && anonKey);
 
-  const headers = (accessToken, extra = {}) => ({
-    apikey: key,
-    Authorization: `Bearer ${accessToken || key}`,
-    "Content-Type": "application/json",
-    ...extra,
-  });
+  function headers(accessToken = null, extra = {}) {
+    return {
+      apikey: anonKey,
+      Authorization: `Bearer ${accessToken || anonKey}`,
+      "Content-Type": "application/json",
+      ...extra,
+    };
+  }
 
   async function req(path, options = {}) {
     if (!isConfigured) throw new Error("Supabase is not configured.");
     const res = await fetch(`${baseUrl}${path}`, options);
     const text = await res.text();
-    let json = null;
+    let data = null;
     try {
-      json = text ? JSON.parse(text) : null;
+      data = text ? JSON.parse(text) : null;
     } catch {
-      json = text;
+      data = text;
     }
     if (!res.ok) {
       const msg =
-        (json && (json.error_description || json.msg || json.message || json.error)) ||
-        `HTTP ${res.status}`;
-      throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+        (data && (data.msg || data.message || data.error_description || data.error)) ||
+        `Request failed (${res.status})`;
+      throw new Error(msg);
     }
-    return json;
+    return data;
   }
 
   return {
-    isConfigured,
     baseUrl,
+    anonKey,
+    isConfigured,
+
     async signUp(email, password) {
       return req("/auth/v1/signup", {
         method: "POST",
@@ -197,6 +209,7 @@ function createSupabaseAdapter(rawUrl, anonKey) {
         body: JSON.stringify({ email, password }),
       });
     },
+
     async signInWithPassword(email, password) {
       return req("/auth/v1/token?grant_type=password", {
         method: "POST",
@@ -204,17 +217,7 @@ function createSupabaseAdapter(rawUrl, anonKey) {
         body: JSON.stringify({ email, password }),
       });
     },
-    async signOut(accessToken) {
-      if (!accessToken) return;
-      try {
-        await req("/auth/v1/logout", {
-          method: "POST",
-          headers: headers(accessToken),
-        });
-      } catch {
-        // Ignore logout network errors
-      }
-    },
+
     async fetchWorkspace(userId, accessToken) {
       const rows = await req(
         `/rest/v1/student_workspaces?user_id=eq.${encodeURIComponent(userId)}&select=*`,
@@ -225,8 +228,9 @@ function createSupabaseAdapter(rawUrl, anonKey) {
       );
       return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
     },
-    async upsertWorkspace(userId, username, workspaceData, accessToken) {
-      return req("/rest/v1/student_workspaces?on_conflict=user_id", {
+
+    async upsertWorkspace({ userId, username, workspaceData }, accessToken) {
+      const res = await req("/rest/v1/student_workspaces?on_conflict=user_id", {
         method: "POST",
         headers: headers(accessToken, {
           Prefer: "resolution=merge-duplicates,return=representation",
@@ -238,14 +242,16 @@ function createSupabaseAdapter(rawUrl, anonKey) {
           updated_at: new Date().toISOString(),
         }),
       });
+      return Array.isArray(res) ? res[0] : res;
     },
+
     async fetchResources() {
-      const rows = await req("/rest/v1/resources?select=*&order=created_at.desc", {
+      return req("/rest/v1/resources?select=*&order=created_at.desc", {
         method: "GET",
         headers: headers(),
       });
-      return Array.isArray(rows) ? rows : [];
     },
+
     async insertResource(row, accessToken) {
       const res = await req("/rest/v1/resources", {
         method: "POST",
@@ -254,6 +260,7 @@ function createSupabaseAdapter(rawUrl, anonKey) {
       });
       return Array.isArray(res) ? res[0] : res;
     },
+
     async updateResource(id, patch, accessToken) {
       const res = await req(`/rest/v1/resources?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
@@ -262,63 +269,53 @@ function createSupabaseAdapter(rawUrl, anonKey) {
       });
       return Array.isArray(res) ? res[0] : res;
     },
+
     async deleteResource(id, accessToken) {
       return req(`/rest/v1/resources?id=eq.${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: headers(accessToken),
       });
     },
-    async uploadFile(file, filePath, accessToken) {
-      if (!isConfigured) throw new Error("Supabase not configured.");
-      const safePath = filePath
-        .split("/")
-        .map((seg) => encodeURIComponent(seg))
-        .join("/");
-      const res = await fetch(
-        `${baseUrl}/storage/v1/object/${STORAGE_BUCKET}/${safePath}`,
-        {
-          method: "POST",
-          headers: {
-            apikey: key,
-            Authorization: `Bearer ${accessToken || key}`,
-            "Content-Type": file.type || "application/octet-stream",
-            "x-upsert": "true",
-          },
-          body: file,
-        }
-      );
+
+    async uploadFile(file, accessToken) {
+      if (!isConfigured) throw new Error("Supabase is not configured.");
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const filePath = `${Date.now()}_${safeName}`;
+      const uploadUrl = `${baseUrl}/storage/v1/object/${STORAGE_BUCKET}/${encodeURIComponent(filePath)}`;
+      const res = await fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${accessToken || anonKey}`,
+          "Content-Type": file.type || "application/octet-stream",
+          "x-upsert": "true",
+        },
+        body: file,
+      });
       if (!res.ok) {
         const errText = await res.text();
-        throw new Error(`Upload failed (${res.status}): ${errText}`);
+        throw new Error(errText || `Upload failed (${res.status})`);
       }
-      return {
-        file_path: filePath,
-        file_url: `${baseUrl}/storage/v1/object/public/${STORAGE_BUCKET}/${safePath}`,
-        file_name: file.name,
-        file_size: file.size,
-      };
+      const publicUrl = `${baseUrl}/storage/v1/object/public/${STORAGE_BUCKET}/${encodeURIComponent(filePath)}`;
+      return { filePath, publicUrl, fileName: file.name, fileSize: file.size };
     },
+
     async deleteFile(filePath, accessToken) {
       if (!filePath || !isConfigured) return;
-      const safePath = filePath
-        .split("/")
-        .map((seg) => encodeURIComponent(seg))
-        .join("/");
-      await fetch(`${baseUrl}/storage/v1/object/${STORAGE_BUCKET}/${safePath}`, {
+      await fetch(`${baseUrl}/storage/v1/object/${STORAGE_BUCKET}`, {
         method: "DELETE",
-        headers: {
-          apikey: key,
-          Authorization: `Bearer ${accessToken || key}`,
-        },
-      });
+        headers: headers(accessToken),
+        body: JSON.stringify({ prefixes: [filePath] }),
+      }).catch(() => {});
     },
+
     async fetchSponsors() {
-      const rows = await req("/rest/v1/sponsors?select=*&order=created_at.desc", {
+      return req("/rest/v1/sponsors?select=*&order=created_at.desc", {
         method: "GET",
         headers: headers(),
       });
-      return Array.isArray(rows) ? rows : [];
     },
+
     async insertSponsor(row, accessToken) {
       const res = await req("/rest/v1/sponsors", {
         method: "POST",
@@ -327,6 +324,7 @@ function createSupabaseAdapter(rawUrl, anonKey) {
       });
       return Array.isArray(res) ? res[0] : res;
     },
+
     async updateSponsor(id, patch, accessToken) {
       const res = await req(`/rest/v1/sponsors?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
@@ -335,493 +333,265 @@ function createSupabaseAdapter(rawUrl, anonKey) {
       });
       return Array.isArray(res) ? res[0] : res;
     },
+
     async deleteSponsor(id, accessToken) {
       return req(`/rest/v1/sponsors?id=eq.${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: headers(accessToken),
       });
     },
+
+    async fetchSiteSettings() {
+      const rows = await req("/rest/v1/site_settings?id=eq.main&select=*", {
+        method: "GET",
+        headers: headers(),
+      });
+      return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    },
+
+    async upsertSiteSettings(row, accessToken) {
+      const res = await req("/rest/v1/site_settings?on_conflict=id", {
+        method: "POST",
+        headers: headers(accessToken, {
+          Prefer: "resolution=merge-duplicates,return=representation",
+        }),
+        body: JSON.stringify({
+          id: "main",
+          creator_name: row.creator_name || "",
+          creator_tagline: row.creator_tagline || "",
+          contact_email: row.contact_email || "",
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      return Array.isArray(res) ? res[0] : res;
+    },
   };
 }
 
 // ============================================================================
-// 4. SEED DATA GENERATOR (Realistic Engineering Semester)
+// 4. BLANK INITIAL WORKSPACE GENERATOR (No Sample Data)
 // ============================================================================
-function createSeedWorkspace() {
+function createBlankWorkspace() {
   const today = formatDateKey(new Date());
-  const semStart = addDays(today, -45);
-  const semEnd = addDays(today, 55);
-
-  const subjects = [
-    {
-      id: "sub_os",
-      code: "CS301",
-      name: "Operating Systems",
-      credits: 4,
-      tentativeTotalClasses: 42,
-      targetGrade: "A+",
-      syllabus: [
-        { id: "syl_1", topic: "Process Management & CPU Scheduling", done: true },
-        { id: "syl_2", topic: "Synchronization & Semaphores", done: true },
-        { id: "syl_3", topic: "Deadlocks & Banker's Algorithm", done: true },
-        { id: "syl_4", topic: "Paging, Segmentation & Virtual Memory", done: false },
-        { id: "syl_5", topic: "File Systems & Disk Scheduling", done: false },
-      ],
-      marks: [
-        { id: "m_1", title: "Quiz 1", scored: 13, max: 15 },
-        { id: "m_2", title: "Mid-Semester Exam", scored: 22, max: 25 },
-      ],
-    },
-    {
-      id: "sub_cn",
-      code: "CS302",
-      name: "Computer Networks",
-      credits: 4,
-      tentativeTotalClasses: 40,
-      targetGrade: "A",
-      syllabus: [
-        { id: "syl_cn1", topic: "OSI & TCP/IP Reference Models", done: true },
-        { id: "syl_cn2", topic: "Data Link Layer & Framing", done: true },
-        { id: "syl_cn3", topic: "IPv4 Subnetting & Routing (OSPF/BGP)", done: false },
-        { id: "syl_cn4", topic: "TCP Congestion Control & Flow", done: false },
-      ],
-      marks: [
-        { id: "m_cn1", title: "Quiz 1", scored: 11, max: 15 },
-        { id: "m_cn2", title: "Mid-Semester Exam", scored: 19, max: 25 },
-      ],
-    },
-    {
-      id: "sub_dbms",
-      code: "CS303",
-      name: "Database Management Systems",
-      credits: 3,
-      tentativeTotalClasses: 36,
-      targetGrade: "O",
-      syllabus: [
-        { id: "syl_db1", topic: "ER Modeling & Relational Algebra", done: true },
-        { id: "syl_db2", topic: "SQL Queries & Normalization (BCNF)", done: true },
-        { id: "syl_db3", topic: "Indexing, B+ Trees & Hashing", done: true },
-        { id: "syl_db4", topic: "ACID Transactions & Concurrency Control", done: false },
-      ],
-      marks: [
-        { id: "m_db1", title: "Mid-Semester Exam", scored: 24, max: 25 },
-      ],
-    },
-    {
-      id: "sub_mp",
-      code: "EC304",
-      name: "Microprocessors & Interfacing",
-      credits: 3,
-      tentativeTotalClasses: 34,
-      targetGrade: "B+",
-      syllabus: [
-        { id: "syl_mp1", topic: "8086 Architecture & Pin Diagram", done: true },
-        { id: "syl_mp2", topic: "Addressing Modes & Assembly Instructions", done: true },
-        { id: "syl_mp3", topic: "8255 PPI & 8259 Interrupt Controller", done: false },
-        { id: "syl_mp4", topic: "DMA Controller (8257) & Timers", done: false },
-      ],
-      marks: [
-        { id: "m_mp1", title: "Quiz 1", scored: 9, max: 15 },
-        { id: "m_mp2", title: "Mid-Semester Exam", scored: 17, max: 25 },
-      ],
-    },
-    {
-      id: "sub_se",
-      code: "CS305",
-      name: "Software Engineering",
-      credits: 3,
-      tentativeTotalClasses: 32,
-      targetGrade: "A",
-      syllabus: [
-        { id: "syl_se1", topic: "SDLC Models & Agile Scrum", done: true },
-        { id: "syl_se2", topic: "SRS Documentation & UML Diagrams", done: true },
-        { id: "syl_se3", topic: "Software Testing & COCOMO Estimation", done: false },
-      ],
-      marks: [
-        { id: "m_se1", title: "Mid-Semester Exam", scored: 21, max: 25 },
-      ],
-    },
-    {
-      id: "sub_lab",
-      code: "CS306L",
-      name: "OS & Networks Lab",
-      credits: 2,
-      tentativeTotalClasses: 18,
-      targetGrade: "O",
-      syllabus: [
-        { id: "syl_l1", topic: "Linux System Calls & Fork/Exec", done: true },
-        { id: "syl_l2", topic: "Socket Programming (TCP/UDP)", done: true },
-        { id: "syl_l3", topic: "Wireshark Packet Capture Analysis", done: false },
-      ],
-      marks: [
-        { id: "m_l1", title: "Lab Internal 1", scored: 19, max: 20 },
-      ],
-    },
-  ];
-
-  const timetable = [
-    // Monday (1)
-    { id: "tt_1", day: 1, subjectId: "sub_os", start: "09:00", end: "09:50", type: "Lecture", room: "LH-204" },
-    { id: "tt_2", day: 1, subjectId: "sub_cn", start: "10:00", end: "10:50", type: "Lecture", room: "LH-204" },
-    { id: "tt_3", day: 1, subjectId: "sub_dbms", start: "11:00", end: "11:50", type: "Lecture", room: "LH-201" },
-    { id: "tt_4", day: 1, subjectId: "sub_lab", start: "14:00", end: "16:30", type: "Lab", room: "CS-Lab 3" },
-    // Tuesday (2)
-    { id: "tt_5", day: 2, subjectId: "sub_mp", start: "09:00", end: "09:50", type: "Lecture", room: "EC-102" },
-    { id: "tt_6", day: 2, subjectId: "sub_os", start: "10:00", end: "10:50", type: "Lecture", room: "LH-204" },
-    { id: "tt_7", day: 2, subjectId: "sub_se", start: "11:00", end: "11:50", type: "Lecture", room: "LH-205" },
-    // Wednesday (3)
-    { id: "tt_8", day: 3, subjectId: "sub_cn", start: "09:00", end: "09:50", type: "Lecture", room: "LH-204" },
-    { id: "tt_9", day: 3, subjectId: "sub_dbms", start: "10:00", end: "10:50", type: "Lecture", room: "LH-201" },
-    { id: "tt_10", day: 3, subjectId: "sub_mp", start: "11:00", end: "11:50", type: "Tutorial", room: "EC-105" },
-    { id: "tt_11", day: 3, subjectId: "sub_os", start: "14:00", end: "14:50", type: "Tutorial", room: "LH-204" },
-    // Thursday (4)
-    { id: "tt_12", day: 4, subjectId: "sub_se", start: "09:00", end: "09:50", type: "Lecture", room: "LH-205" },
-    { id: "tt_13", day: 4, subjectId: "sub_cn", start: "10:00", end: "10:50", type: "Lecture", room: "LH-204" },
-    { id: "tt_14", day: 4, subjectId: "sub_mp", start: "11:00", end: "11:50", type: "Lecture", room: "EC-102" },
-    { id: "tt_15", day: 4, subjectId: "sub_lab", start: "14:00", end: "16:30", type: "Lab", room: "CS-Lab 3" },
-    // Friday (5)
-    { id: "tt_16", day: 5, subjectId: "sub_os", start: "09:00", end: "09:50", type: "Lecture", room: "LH-204" },
-    { id: "tt_17", day: 5, subjectId: "sub_dbms", start: "10:00", end: "10:50", type: "Lecture", room: "LH-201" },
-    { id: "tt_18", day: 5, subjectId: "sub_se", start: "11:00", end: "11:50", type: "Lecture", room: "LH-205" },
-    // Saturday (6)
-    { id: "tt_19", day: 6, subjectId: "sub_cn", start: "09:30", end: "10:30", type: "Tutorial", room: "LH-204" },
-    { id: "tt_20", day: 6, subjectId: "sub_mp", start: "10:40", end: "11:40", type: "Lecture", room: "EC-102" },
-  ];
-
-  // Seed realistic past overrides (cuts & holidays) so attendance stats look authentic immediately
-  const overrides = {};
-  let cursor = semStart;
-  let mpCutCount = 0;
-  let cnCutCount = 0;
-  let osCutCount = 0;
-  let holidaySeeded = false;
-
-  while (cursor < today) {
-    const dow = getDayOfWeek(cursor);
-    const slots = timetable.filter((s) => s.day === dow);
-    if (slots.length > 0) {
-      const diff = daysBetween(semStart, cursor);
-      // Seed one full holiday ~20 days into semester
-      if (!holidaySeeded && diff >= 18) {
-        overrides[cursor] = {};
-        slots.forEach((s) => {
-          overrides[cursor][s.id] = "off";
-        });
-        holidaySeeded = true;
-      } else {
-        slots.forEach((s) => {
-          // Make EC304 hover right below/near 75% to demonstrate warning banners
-          if (s.subjectId === "sub_mp" && mpCutCount < 5 && diff % 6 <= 1) {
-            overrides[cursor] = { ...(overrides[cursor] || {}), [s.id]: "absent" };
-            mpCutCount++;
-          } else if (s.subjectId === "sub_cn" && cnCutCount < 3 && diff % 11 === 0) {
-            overrides[cursor] = { ...(overrides[cursor] || {}), [s.id]: "absent" };
-            cnCutCount++;
-          } else if (s.subjectId === "sub_os" && osCutCount < 2 && diff % 14 === 0) {
-            overrides[cursor] = { ...(overrides[cursor] || {}), [s.id]: "absent" };
-            osCutCount++;
-          }
-        });
-      }
-    }
-    cursor = addDays(cursor, 1);
-  }
-
-  const exams = [
-    { id: "ex_1", title: "OS Quiz 2 (Virtual Memory)", subjectCode: "CS301", date: addDays(today, 4), type: "Quiz" },
-    { id: "ex_2", title: "Microprocessors Lab Viva", subjectCode: "EC304", date: addDays(today, 11), type: "Viva" },
-    { id: "ex_3", title: "Computer Networks End-Sem", subjectCode: "CS302", date: addDays(today, 26), type: "End-Sem" },
-    { id: "ex_4", title: "DBMS Practical Evaluation", subjectCode: "CS303", date: addDays(today, 18), type: "Lab" },
-  ];
-
-  const tasks = [
-    {
-      id: "tsk_1",
-      title: "Implement Banker's Algorithm in C++",
-      subjectCode: "CS301",
-      dueDate: addDays(today, 2),
-      priority: "High",
-      done: false,
-    },
-    {
-      id: "tsk_2",
-      title: "8086 Assembly Lab Record (Exp 4–6)",
-      subjectCode: "EC304",
-      dueDate: addDays(today, 3),
-      priority: "High",
-      done: false,
-    },
-    {
-      id: "tsk_3",
-      title: "Subnetting Problem Set #4",
-      subjectCode: "CS302",
-      dueDate: addDays(today, 6),
-      priority: "Medium",
-      done: false,
-    },
-    {
-      id: "tsk_4",
-      title: "Normalize Hospital Schema to BCNF",
-      subjectCode: "CS303",
-      dueDate: addDays(today, 8),
-      priority: "Low",
-      done: true,
-    },
-  ];
+  const semEnd = addDays(today, 110);
 
   return {
     profile: {
-      handle: "ece_wolf",
+      handle: "student",
       threshold: 75,
       localAdminPin: "1234",
-      priorCredits: 78,
-      priorCgpa: 8.42,
+      priorCredits: 0,
+      priorCgpa: 0,
     },
-    activeSemesterId: "sem_5",
+    activeSemesterId: "sem_1",
     semesters: [
       {
-        id: "sem_5",
-        name: "Semester 5 (Autumn)",
-        startDate: semStart,
+        id: "sem_1",
+        name: "Current Semester",
+        startDate: today,
         endDate: semEnd,
-        subjects,
-        timetable,
-        overrides,
-        exams,
-        tasks,
+        subjects: [],
+        timetable: [],
+        overrides: {},
+        exams: [],
+        tasks: [],
       },
     ],
   };
 }
 
-function createSeedResources() {
-  return [
-    {
-      id: "res_1",
-      title: "CS301 Operating Systems — End-Sem PYQ (2024)",
-      subject: "CS301",
-      semester: "Semester 5",
-      category: "PYQ Papers",
-      notes:
-        "Q1. Compare SJF, SRTF, and Round Robin scheduling with Gantt charts.\nQ2. Explain Belady's Anomaly with FIFO page replacement on reference string 1,2,3,4,1,2,5,1,2,3,4,5.\nQ3. Derive effective access time (EAT) for a 2-level page table with 92% TLB hit ratio.\nQ4. Solve the Dining Philosophers deadlock using monitors.",
-      file_path: "",
-      file_url: "",
-      file_name: "CS301_EndSem_2024.txt",
-      file_size: 4820,
-      created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-    },
-    {
-      id: "res_2",
-      title: "CS302 Computer Networks — Subnetting & TCP Formula Sheet",
-      subject: "CS302",
-      semester: "Semester 5",
-      category: "Formula Sheets",
-      notes:
-        "• Efficiency (Stop & Wait) = 1 / (1 + 2a), where a = Tp / Tt\n• Optimal Window Size (Go-Back-N) = 1 + 2a\n• Usable Hosts per Subnet = 2^(32 - CIDR) - 2\n• Shannon Capacity: C = B * log2(1 + S/N)\n• Nyquist Bit Rate: 2 * B * log2(L)",
-      file_path: "",
-      file_url: "",
-      file_name: "CS302_Formulas.txt",
-      file_size: 2150,
-      created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
-    },
-    {
-      id: "res_3",
-      title: "EC304 8086 Microprocessor — Interrupts & 8255 PPI Notes",
-      subject: "EC304",
-      semester: "Semester 5",
-      category: "Lecture Notes",
-      notes:
-        "8255 Programmable Peripheral Interface (PPI):\n- 24 I/O pins grouped into Port A (8), Port B (8), Port C (Upper 4 + Lower 4).\n- Mode 0: Simple I/O without handshaking.\n- Mode 1: Strobed I/O with handshaking via Port C.\n- Mode 2: Bidirectional Bus (Port A only).\n- BSR Mode (D7 = 0) sets/resets individual bits of Port C.",
-      file_path: "",
-      file_url: "",
-      file_name: "EC304_8255_Notes.txt",
-      file_size: 6340,
-      created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-    },
-    {
-      id: "res_4",
-      title: "CS306L Socket Programming Lab Manual",
-      subject: "CS306L",
-      semester: "Semester 5",
-      category: "Lab Manuals",
-      notes:
-        "Experiment 4: Concurrent TCP Echo Server in C\n1. socket(AF_INET, SOCK_STREAM, 0)\n2. bind() to INADDR_ANY and port 8080\n3. listen(fd, 5)\n4. accept() loop with fork() for multi-client handling\n5. Verify packet handshake using Wireshark loopback capture.",
-      file_path: "",
-      file_url: "",
-      file_name: "CS306L_Sockets_Manual.txt",
-      file_size: 3910,
-      created_at: new Date(Date.now() - 86400000).toISOString(),
-    },
-  ];
+function createBlankResources() {
+  return [];
 }
 
-function createSeedSponsors() {
-  return [
-    {
-      id: "sp_1",
-      name: "BitStack Student Cloud",
-      tagline: "Free Linux sandboxes, PostgreSQL instances & $100 student credits — no credit card required.",
-      link_url: "https://github.com/education",
-      image_url: "",
-      is_active: true,
-      created_at: new Date().toISOString(),
-    },
-  ];
+function createBlankSponsors() {
+  return [];
+}
+
+function createBlankSiteSettings() {
+  return {
+    id: "main",
+    creator_name: "",
+    creator_tagline: "",
+    contact_email: "",
+  };
 }
 
 // ============================================================================
-// 5. DEFAULT-PRESENT ("CUT ATTENDANCE") ENGINE
+// 5. DEFAULT-PRESENT ATTENDANCE ENGINE
 // ============================================================================
-function getEffectiveStatus(dateStr, slotId, overrides) {
-  return overrides?.[dateStr]?.[slotId] || "present";
-}
-
-function computeAttendanceStats(semester, threshold) {
+function computeSemesterStats(semester, threshold) {
   const today = formatDateKey(new Date());
-  const effectiveEnd = semester.endDate && semester.endDate < today ? semester.endDate : today;
   const start = semester.startDate || today;
+  const effectiveEnd = semester.endDate && semester.endDate < today ? semester.endDate : today;
 
   const subjectMap = {};
-  semester.subjects.forEach((sub) => {
+  for (const sub of semester.subjects) {
     subjectMap[sub.id] = {
       subject: sub,
       present: 0,
       absent: 0,
-      off: 0,
+      cancelled: 0,
       held: 0,
+      pct: 100,
+      safeBunksNow: 0,
+      recoveryNeeded: 0,
+      tentativeTotal: Math.max(1, Number(sub.tentativeTotalClasses) || 36),
+      maxAllowedLeaves: 0,
+      remainingLeaves: 0,
+      remainingToHold: 0,
+      minPresentNeeded: 0,
       lecturePresent: 0,
       lectureHeld: 0,
       labPresent: 0,
       labHeld: 0,
-      events: [],
+      trendPoints: [],
     };
-  });
+  }
 
-  const dailySummary = {}; // dateStr -> { present, absent, off, total, items: [] }
+  const historyByDate = {};
+  const daySummary = {};
+  const allEntries = [];
 
-  if (start <= effectiveEnd) {
+  if (start <= effectiveEnd && semester.timetable.length > 0) {
     let cursor = start;
-    let safety = 0;
-    while (cursor <= effectiveEnd && safety < 400) {
-      safety++;
-      const dow = getDayOfWeek(cursor);
+    let safetyCounter = 0;
+    while (cursor <= effectiveEnd && safetyCounter < 400) {
+      safetyCounter++;
+      const dow = parseDateKey(cursor).getDay();
       const daySlots = semester.timetable
-        .filter((s) => s.day === dow)
-        .sort((a, b) => a.start.localeCompare(b.start));
+        .filter((sl) => sl.day === dow)
+        .sort((a, b) => (a.start || "").localeCompare(b.start || ""));
 
       if (daySlots.length > 0) {
-        const dayObj = { present: 0, absent: 0, off: 0, total: daySlots.length, items: [] };
-        daySlots.forEach((slot) => {
-          const rec = subjectMap[slot.subjectId];
-          const status = getEffectiveStatus(cursor, slot.id, semester.overrides);
-          dayObj[status] = (dayObj[status] || 0) + 1;
-          dayObj.items.push({ date: cursor, slot, status });
+        const dayOverrides = semester.overrides?.[cursor] || {};
+        const dateItems = [];
+        let dayAbsent = 0;
+        let dayCancelled = 0;
+        let dayPresent = 0;
 
-          if (rec) {
-            if (status === "present") {
-              rec.present++;
-              rec.held++;
-              if (slot.type === "Lab") {
-                rec.labPresent++;
-                rec.labHeld++;
-              } else {
-                rec.lecturePresent++;
-                rec.lectureHeld++;
-              }
-            } else if (status === "absent") {
-              rec.absent++;
-              rec.held++;
-              if (slot.type === "Lab") {
-                rec.labHeld++;
-              } else {
-                rec.lectureHeld++;
-              }
+        for (const slot of daySlots) {
+          const stat = subjectMap[slot.subjectId];
+          if (!stat) continue;
+          const status = dayOverrides[slot.id] || "present";
+
+          if (status === "present") {
+            stat.present += 1;
+            stat.held += 1;
+            dayPresent += 1;
+            if (slot.type === "Lab") {
+              stat.labPresent += 1;
+              stat.labHeld += 1;
             } else {
-              rec.off++;
+              stat.lecturePresent += 1;
+              stat.lectureHeld += 1;
             }
-
-            if (status !== "off") {
-              const cumPct = rec.held > 0 ? (rec.present / rec.held) * 100 : 100;
-              rec.events.push({
-                date: cursor,
-                slot,
-                status,
-                cumulativePct: Number(cumPct.toFixed(1)),
-              });
+          } else if (status === "absent") {
+            stat.absent += 1;
+            stat.held += 1;
+            dayAbsent += 1;
+            if (slot.type === "Lab") {
+              stat.labHeld += 1;
+            } else {
+              stat.lectureHeld += 1;
             }
+          } else {
+            stat.cancelled += 1;
+            dayCancelled += 1;
           }
-        });
-        dailySummary[cursor] = dayObj;
+
+          if (status !== "cancelled") {
+            const runningPct = stat.held > 0 ? (stat.present / stat.held) * 100 : 100;
+            stat.trendPoints.push({
+              date: cursor,
+              pct: runningPct,
+              status,
+              slotId: slot.id,
+            });
+          }
+
+          const entry = {
+            date: cursor,
+            slot,
+            subject: stat.subject,
+            status,
+          };
+          dateItems.push(entry);
+          allEntries.push(entry);
+        }
+
+        if (dateItems.length > 0) {
+          historyByDate[cursor] = dateItems;
+          if (dayCancelled === dateItems.length) {
+            daySummary[cursor] = "cancelled";
+          } else if (dayAbsent > 0) {
+            daySummary[cursor] = "absent";
+          } else if (dayPresent > 0) {
+            daySummary[cursor] = "present";
+          }
+        }
       }
+
       cursor = addDays(cursor, 1);
     }
   }
 
-  let overallPresent = 0;
-  let overallHeld = 0;
-  let totalRemainingSemesterLeaves = 0;
+  let totalPresent = 0;
+  let totalHeld = 0;
+  let totalAbsent = 0;
+  let totalRemainingLeaves = 0;
   let totalSafeBunksNow = 0;
+  const lowSubjects = [];
 
-  const bySubject = {};
-  semester.subjects.forEach((sub) => {
-    const r = subjectMap[sub.id];
-    const pct = r.held > 0 ? (r.present / r.held) * 100 : 100;
-    const safeBunksNow =
-      r.held > 0 ? Math.max(0, Math.floor((r.present * 100) / threshold - r.held)) : 0;
-    const classesNeededNow =
-      pct < threshold && threshold < 100
-        ? Math.max(0, Math.ceil((threshold * r.held - 100 * r.present) / (100 - threshold)))
-        : 0;
+  for (const sub of semester.subjects) {
+    const st = subjectMap[sub.id];
+    st.pct = st.held > 0 ? (st.present / st.held) * 100 : 100;
+    st.safeBunksNow = calcSafeBunksNow(st.present, st.held, threshold);
+    st.recoveryNeeded = calcRecoveryClasses(st.present, st.held, threshold);
 
-    const tentativeTotal = Math.max(1, Number(sub.tentativeTotalClasses) || Math.max(r.held, 30));
-    const minPresentNeeded = Math.ceil((threshold / 100) * tentativeTotal);
-    const maxAllowedLeaves = Math.max(0, tentativeTotal - minPresentNeeded);
-    const remainingSemesterLeaves = maxAllowedLeaves - r.absent;
-    const remainingClassesToBeHeld = Math.max(0, tentativeTotal - r.held);
+    const minPresent = Math.ceil((threshold / 100) * st.tentativeTotal);
+    st.minPresentNeeded = minPresent;
+    st.maxAllowedLeaves = Math.max(0, st.tentativeTotal - minPresent);
+    st.remainingLeaves = st.maxAllowedLeaves - st.absent;
+    st.remainingToHold = Math.max(0, st.tentativeTotal - st.held);
 
-    overallPresent += r.present;
-    overallHeld += r.held;
-    totalRemainingSemesterLeaves += Math.max(0, remainingSemesterLeaves);
-    totalSafeBunksNow += safeBunksNow;
+    totalPresent += st.present;
+    totalHeld += st.held;
+    totalAbsent += st.absent;
+    totalRemainingLeaves += Math.max(0, st.remainingLeaves);
+    totalSafeBunksNow += st.safeBunksNow;
 
-    bySubject[sub.id] = {
-      ...r,
-      pct,
-      safeBunksNow,
-      classesNeededNow,
-      tentativeTotal,
-      minPresentNeeded,
-      maxAllowedLeaves,
-      remainingSemesterLeaves,
-      remainingClassesToBeHeld,
-      isBelowThreshold: r.held > 0 && pct < threshold,
-      isZeroSafeBunks: r.held > 0 && safeBunksNow === 0,
-    };
-  });
+    if ((st.held > 0 && st.pct < threshold) || (st.held > 0 && st.safeBunksNow === 0)) {
+      lowSubjects.push(st);
+    }
+  }
 
-  const overallPct = overallHeld > 0 ? (overallPresent / overallHeld) * 100 : 100;
-  const atRiskSubjects = semester.subjects
-    .map((s) => bySubject[s.id])
-    .filter((st) => st.isBelowThreshold || st.isZeroSafeBunks);
+  const overallPct = totalHeld > 0 ? (totalPresent / totalHeld) * 100 : 100;
 
   return {
     today,
-    overallPresent,
-    overallHeld,
+    subjectMap,
+    historyByDate,
+    daySummary,
+    allEntries,
+    totalPresent,
+    totalHeld,
+    totalAbsent,
     overallPct,
-    totalRemainingSemesterLeaves,
+    totalRemainingLeaves,
     totalSafeBunksNow,
-    bySubject,
-    dailySummary,
-    atRiskSubjects,
+    lowSubjects,
   };
 }
 
 // ============================================================================
 // 6. SQL SETUP GUIDE FOR SUPABASE ADMIN PANEL
 // ============================================================================
-const SUPABASE_SQL_SETUP = `-- BITMate Supabase Schema & Row-Level Security Setup
+const SUPABASE_SQL_SETUP = `-- BITMate Supabase Schema, Permissions & Row-Level Security Setup
 -- Run this in your Supabase SQL Editor
+
+-- 0. Schema usage grants
+grant usage on schema public to anon, authenticated;
 
 -- 1. Student Workspaces (Cross-device sync for User ID + PIN accounts)
 create table if not exists public.student_workspaces (
@@ -831,11 +601,14 @@ create table if not exists public.student_workspaces (
   updated_at timestamptz not null default now()
 );
 
+grant select, insert, update, delete on table public.student_workspaces to authenticated;
 alter table public.student_workspaces enable row level security;
 
+drop policy if exists "Students manage own workspace" on public.student_workspaces;
 create policy "Students manage own workspace"
   on public.student_workspaces
   for all
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -854,14 +627,19 @@ create table if not exists public.resources (
   created_at timestamptz not null default now()
 );
 
+grant select on table public.resources to anon, authenticated;
+grant insert, update, delete on table public.resources to authenticated;
 alter table public.resources enable row level security;
 
+drop policy if exists "Anyone can read resources" on public.resources;
 create policy "Anyone can read resources"
   on public.resources for select using (true);
 
 -- Replace YOUR_ADMIN_UID_HERE with your Supabase Auth Admin User UUID
+drop policy if exists "Admin manages resources" on public.resources;
 create policy "Admin manages resources"
   on public.resources for all
+  to authenticated
   using (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
   with check (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
 
@@ -876,53 +654,147 @@ create table if not exists public.sponsors (
   created_at timestamptz not null default now()
 );
 
+grant select on table public.sponsors to anon, authenticated;
+grant insert, update, delete on table public.sponsors to authenticated;
 alter table public.sponsors enable row level security;
 
+drop policy if exists "Anyone can read sponsors" on public.sponsors;
 create policy "Anyone can read sponsors"
   on public.sponsors for select using (true);
 
+drop policy if exists "Admin manages sponsors" on public.sponsors;
 create policy "Admin manages sponsors"
   on public.sponsors for all
+  to authenticated
   using (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
   with check (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
 
--- 4. Public Storage Bucket for PYQ PDFs & Notes
+-- 4. Site Settings (Creator Credit & Contact Email)
+create table if not exists public.site_settings (
+  id text primary key default 'main',
+  creator_name text not null default '',
+  creator_tagline text not null default '',
+  contact_email text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+grant select on table public.site_settings to anon, authenticated;
+grant insert, update, delete on table public.site_settings to authenticated;
+alter table public.site_settings enable row level security;
+
+drop policy if exists "Anyone can read site_settings" on public.site_settings;
+create policy "Anyone can read site_settings"
+  on public.site_settings for select using (true);
+
+drop policy if exists "Admin manages site_settings" on public.site_settings;
+create policy "Admin manages site_settings"
+  on public.site_settings for all
+  to authenticated
+  using (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
+  with check (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
+
+-- 5. Public Storage Bucket for PYQ PDFs & Notes
 insert into storage.buckets (id, name, public)
 values ('pyq-notes', 'pyq-notes', true)
 on conflict (id) do nothing;
 
+drop policy if exists "Public read pyq-notes" on storage.objects;
 create policy "Public read pyq-notes"
   on storage.objects for select
   using (bucket_id = 'pyq-notes');
 
+drop policy if exists "Admin upload/delete pyq-notes" on storage.objects;
 create policy "Admin upload/delete pyq-notes"
   on storage.objects for all
+  to authenticated
   using (bucket_id = 'pyq-notes' and auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
   with check (bucket_id = 'pyq-notes' and auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
+
+-- 6. Reload PostgREST schema cache
+notify pgrst, 'reload schema';
 `;
 
 // ============================================================================
 // 7. REUSABLE UI COMPONENTS
 // ============================================================================
+function CreatorCreditBanner({ siteSettings, compact = false }) {
+  const hasName = Boolean(siteSettings?.creator_name?.trim());
+  const hasEmail = Boolean(siteSettings?.contact_email?.trim());
+  if (!hasName && !hasEmail) return null;
+
+  if (compact) {
+    return (
+      <div className="px-3 py-2 text-[11px] text-neutral-500 border-t border-neutral-200 space-y-0.5">
+        {hasName && (
+          <p className="truncate">
+            Built by <span className="font-medium text-neutral-800">{siteSettings.creator_name}</span>
+          </p>
+        )}
+        {hasEmail && (
+          <a
+            href={`mailto:${siteSettings.contact_email}`}
+            className="inline-flex items-center gap-1 font-mono text-[10px] text-neutral-600 hover:text-neutral-900 hover:underline truncate max-w-full"
+          >
+            <Mail className="w-3 h-3 shrink-0" />
+            <span className="truncate">{siteSettings.contact_email}</span>
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <footer className="bg-white border border-neutral-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-neutral-600">
+      <div className="min-w-0">
+        {hasName && (
+          <span className="font-medium text-neutral-900">
+            Built by {siteSettings.creator_name}
+          </span>
+        )}
+        {siteSettings?.creator_tagline?.trim() && (
+          <span className="text-neutral-500">
+            {hasName ? " · " : ""}
+            {siteSettings.creator_tagline}
+          </span>
+        )}
+      </div>
+      {hasEmail && (
+        <a
+          href={`mailto:${siteSettings.contact_email}`}
+          className="inline-flex items-center gap-1.5 font-mono text-xs text-neutral-800 hover:underline shrink-0"
+        >
+          <Mail className="w-3.5 h-3.5 text-neutral-500" />
+          {siteSettings.contact_email}
+        </a>
+      )}
+    </footer>
+  );
+}
+
 function StatusPill({ status, onClick, active = false, compact = false }) {
   const styles = {
     present: active
       ? "bg-neutral-900 text-white border-neutral-900"
-      : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50",
+      : "bg-white text-neutral-600 border-neutral-200 hover:border-neutral-400",
     absent: active
       ? "bg-red-600 text-white border-red-600"
-      : "bg-white text-neutral-600 border-neutral-200 hover:bg-red-50 hover:text-red-700",
-    off: active
-      ? "bg-neutral-500 text-white border-neutral-500"
-      : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100",
+      : "bg-white text-neutral-600 border-neutral-200 hover:border-red-300 hover:text-red-700",
+    cancelled: active
+      ? "bg-neutral-200 text-neutral-900 border-neutral-300"
+      : "bg-white text-neutral-500 border-neutral-200 hover:border-neutral-300",
   };
-  const labels = { present: "Present", absent: "Cut", off: "Off" };
+  const labels = {
+    present: "Present",
+    absent: "Cut",
+    cancelled: "Off",
+  };
+
   return (
     <button
       type="button"
       onClick={onClick}
       className={`border rounded-md font-medium transition-colors ${
-        compact ? "px-2 py-1 text-xs" : "px-2.5 py-1.5 text-xs"
+        compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1.5 text-xs"
       } ${styles[status]}`}
     >
       {labels[status]}
@@ -932,18 +804,18 @@ function StatusPill({ status, onClick, active = false, compact = false }) {
 
 function SponsorCard({ sponsor }) {
   if (!sponsor) return null;
-  return (
-    <div className="bg-white border border-neutral-200 rounded-xl p-4 flex items-center justify-between gap-4">
+  const content = (
+    <div className="bg-white border border-neutral-200 rounded-xl p-4 flex items-center justify-between gap-4 hover:border-neutral-300 transition-colors">
       <div className="flex items-center gap-3.5 min-w-0">
         {sponsor.image_url ? (
           <img
             src={sponsor.image_url}
             alt={sponsor.name}
-            className="w-10 h-10 rounded-lg object-cover border border-neutral-200 grayscale shrink-0"
+            className="w-10 h-10 rounded-lg object-cover border border-neutral-200 grayscale"
           />
         ) : (
           <div className="w-10 h-10 rounded-lg bg-neutral-100 border border-neutral-200 flex items-center justify-center shrink-0">
-            <Sparkles className="w-4 h-4 text-neutral-700" />
+            <Megaphone className="w-4 h-4 text-neutral-600" />
           </div>
         )}
         <div className="min-w-0">
@@ -953,152 +825,134 @@ function SponsorCard({ sponsor }) {
             </span>
             <p className="text-sm font-semibold text-neutral-900 truncate">{sponsor.name}</p>
           </div>
-          <p className="text-xs text-neutral-600 mt-0.5 line-clamp-1">{sponsor.tagline}</p>
+          <p className="text-xs text-neutral-500 truncate mt-0.5">{sponsor.tagline}</p>
         </div>
       </div>
       {sponsor.link_url && (
-        <a
-          href={sponsor.link_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50 transition-colors"
-        >
-          Visit <ExternalLink className="w-3.5 h-3.5" />
-        </a>
+        <ExternalLink className="w-4 h-4 text-neutral-400 shrink-0" />
       )}
     </div>
   );
+
+  if (sponsor.link_url) {
+    return (
+      <a href={sponsor.link_url} target="_blank" rel="noopener noreferrer" className="block">
+        {content}
+      </a>
+    );
+  }
+  return content;
 }
 
-function AttendanceTrendChart({ events, threshold }) {
-  const width = 640;
-  const height = 210;
-  const padL = 38;
+function AttendanceTrendSvg({ points, threshold }) {
+  const width = 560;
+  const height = 180;
+  const padL = 36;
   const padR = 16;
-  const padT = 18;
-  const padB = 28;
-  const innerW = width - padL - padR;
-  const innerH = height - padT - padB;
+  const padT = 16;
+  const padB = 26;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
 
-  if (!events || events.length === 0) {
+  if (!points || points.length === 0) {
     return (
-      <div className="h-44 flex items-center justify-center text-xs text-neutral-500 border border-dashed border-neutral-200 rounded-lg bg-neutral-50/60">
-        No held classes recorded yet to plot attendance trend.
+      <div className="h-44 flex items-center justify-center border border-dashed border-neutral-200 rounded-lg text-xs text-neutral-400">
+        No held classes recorded yet to plot a trend line.
       </div>
     );
   }
 
-  const xScale = (i) =>
-    events.length === 1 ? padL + innerW / 2 : padL + (i / (events.length - 1)) * innerW;
-  const yScale = (pct) => padT + innerH - (Math.max(0, Math.min(100, pct)) / 100) * innerH;
+  const minY = Math.max(0, Math.min(threshold - 15, ...points.map((p) => p.pct)) - 5);
+  const maxY = 100;
+  const rangeY = Math.max(10, maxY - minY);
 
-  const pathD = events
-    .map((e, i) => `${i === 0 ? "M" : "L"} ${xScale(i).toFixed(1)} ${yScale(e.cumulativePct).toFixed(1)}`)
-    .join(" ");
+  const xFor = (idx) =>
+    points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
+  const yFor = (val) => padT + ((maxY - val) / rangeY) * plotH;
 
-  const areaD = `${pathD} L ${xScale(events.length - 1).toFixed(1)} ${(padT + innerH).toFixed(1)} L ${xScale(0).toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
-  const threshY = yScale(threshold);
+  const polyline = points.map((p, i) => `${xFor(i).toFixed(1)},${yFor(p.pct).toFixed(1)}`).join(" ");
+  const threshY = yFor(threshold);
 
   return (
     <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[320px]">
-        {/* Horizontal grid lines */}
-        {[0, 25, 50, 75, 100].map((val) => {
-          const y = yScale(val);
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-auto min-w-[320px]"
+        role="img"
+        aria-label="Cumulative attendance trend"
+      >
+        {[100, threshold, Math.round(minY)].map((tick, idx) => {
+          const y = yFor(tick);
           return (
-            <g key={val}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#eaecf0" strokeWidth="1" />
+            <g key={idx}>
+              <line
+                x1={padL}
+                x2={width - padR}
+                y1={y}
+                y2={y}
+                stroke={tick === threshold ? "#737373" : "#e5e7eb"}
+                strokeDasharray={tick === threshold ? "4 4" : "0"}
+                strokeWidth={tick === threshold ? "1.2" : "1"}
+              />
               <text
-                x={padL - 8}
-                y={y + 3.5}
+                x={padL - 6}
+                y={y + 3}
                 textAnchor="end"
-                fontSize="10"
-                fill="#6b7280"
-                fontFamily="JetBrains Mono, monospace"
+                fontSize="9"
+                fill="#737373"
+                className="font-mono"
               >
-                {val}%
+                {tick}%
               </text>
             </g>
           );
         })}
 
-        {/* Threshold dashed reference line */}
-        <line
-          x1={padL}
-          y1={threshY}
-          x2={width - padR}
-          y2={threshY}
-          stroke="#525252"
-          strokeWidth="1.25"
-          strokeDasharray="4 4"
+        <polyline
+          fill="none"
+          stroke="#171717"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          points={polyline}
         />
+
+        {points.map((p, i) => (
+          <circle
+            key={`${p.date}_${p.slotId}_${i}`}
+            cx={xFor(i)}
+            cy={yFor(p.pct)}
+            r={p.status === "absent" ? 3.5 : 2.2}
+            fill={p.status === "absent" ? "#dc2626" : "#171717"}
+            stroke="#ffffff"
+            strokeWidth="1"
+          >
+            <title>{`${p.date}: ${p.pct.toFixed(1)}% (${p.status})`}</title>
+          </circle>
+        ))}
+
+        <text x={padL} y={height - 6} fontSize="9" fill="#737373" className="font-mono">
+          {formatShortDate(points[0].date)}
+        </text>
         <text
           x={width - padR}
-          y={threshY - 5}
+          y={height - 6}
           textAnchor="end"
-          fontSize="9.5"
-          fill="#404040"
-          fontFamily="JetBrains Mono, monospace"
+          fontSize="9"
+          fill="#737373"
+          className="font-mono"
+        >
+          {formatShortDate(points[points.length - 1].date)}
+        </text>
+        <text
+          x={width - padR}
+          y={Math.max(12, threshY - 5)}
+          textAnchor="end"
+          fontSize="9"
+          fill="#525252"
+          className="font-mono"
         >
           Target {threshold}%
-        </text>
-
-        {/* Subtle monochrome fill */}
-        <path d={areaD} fill="#111827" fillOpacity="0.04" />
-
-        {/* Trend line */}
-        <path
-          d={pathD}
-          fill="none"
-          stroke="#111827"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Data points — highlight absent (cut) markers */}
-        {events.map((e, i) => {
-          const cx = xScale(i);
-          const cy = yScale(e.cumulativePct);
-          const isAbsent = e.status === "absent";
-          return (
-            <g key={`${e.date}-${e.slot.id}-${i}`}>
-              <circle
-                cx={cx}
-                cy={cy}
-                r={isAbsent ? 4.2 : 2.2}
-                fill={isAbsent ? "#dc2626" : "#111827"}
-                stroke="#ffffff"
-                strokeWidth={isAbsent ? 1.5 : 0.8}
-              >
-                <title>
-                  {`${e.date} • ${e.slot.type} • ${e.status.toUpperCase()} (${e.cumulativePct}%)`}
-                </title>
-              </circle>
-            </g>
-          );
-        })}
-
-        {/* X-axis start & end dates */}
-        <text
-          x={padL}
-          y={height - 6}
-          textAnchor="start"
-          fontSize="10"
-          fill="#6b7280"
-          fontFamily="JetBrains Mono, monospace"
-        >
-          {events[0].date}
-        </text>
-        <text
-          x={width - padR}
-          y={height - 6}
-          textAnchor="end"
-          fontSize="10"
-          fill="#6b7280"
-          fontFamily="JetBrains Mono, monospace"
-        >
-          {events[events.length - 1].date}
         </text>
       </svg>
     </div>
@@ -1109,17 +963,22 @@ function AttendanceTrendChart({ events, threshold }) {
 // 8. MAIN APPLICATION COMPONENT
 // ============================================================================
 export default function App() {
-  // ---- Runtime Supabase Config ----
+  // ---- Supabase Config (Defaults + Local Runtime Override) ----
   const [supabaseCfg, setSupabaseCfg] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(SUPABASE_CFG_KEY) || "null");
-      return {
-        url: saved?.url || DEFAULT_SUPABASE_URL,
-        anonKey: saved?.anonKey || DEFAULT_SUPABASE_ANON_KEY,
-      };
-    } catch {
-      return { url: DEFAULT_SUPABASE_URL, anonKey: DEFAULT_SUPABASE_ANON_KEY };
-    }
+      const saved = localStorage.getItem(SUPABASE_CFG_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          url: parsed.url || DEFAULT_SUPABASE_URL,
+          anonKey: parsed.anonKey || DEFAULT_SUPABASE_ANON_KEY,
+        };
+      }
+    } catch {}
+    return {
+      url: DEFAULT_SUPABASE_URL,
+      anonKey: DEFAULT_SUPABASE_ANON_KEY,
+    };
   });
 
   const sb = useMemo(
@@ -1127,7 +986,7 @@ export default function App() {
     [supabaseCfg.url, supabaseCfg.anonKey]
   );
 
-  // ---- Workspace State (Persisted to localStorage + Synced to Supabase) ----
+  // ---- Workspace State ----
   const [workspace, setWorkspace] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -1138,18 +997,18 @@ export default function App() {
         }
       }
     } catch {
-      // Fallback to seed
+      // Fallback to blank workspace
     }
-    return createSeedWorkspace();
+    return createBlankWorkspace();
   });
 
-  // ---- Resources & Sponsors State (Cloud + Offline Fallback) ----
+  // ---- Resources, Sponsors & Site Settings State (Cloud + Offline Fallback) ----
   const [resources, setResources] = useState(() => {
     try {
       const saved = localStorage.getItem(RESOURCES_KEY);
       if (saved) return JSON.parse(saved);
     } catch {}
-    return createSeedResources();
+    return createBlankResources();
   });
 
   const [sponsors, setSponsors] = useState(() => {
@@ -1157,33 +1016,41 @@ export default function App() {
       const saved = localStorage.getItem(SPONSORS_KEY);
       if (saved) return JSON.parse(saved);
     } catch {}
-    return createSeedSponsors();
+    return createBlankSponsors();
+  });
+
+  const [siteSettings, setSiteSettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SITE_SETTINGS_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return createBlankSiteSettings();
   });
 
   // ---- Student Auth Session ----
   const [authSession, setAuthSession] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
-    } catch {
-      return null;
-    }
+      const saved = localStorage.getItem(AUTH_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return null;
   });
-
-  const [syncStatus, setSyncStatus] = useState("idle"); // idle | syncing | synced | offline | error
+  const [syncState, setSyncState] = useState("idle"); // idle | syncing | synced | error
 
   // ---- Navigation & Modals ----
-  const [activeTab, setActiveTab] = useState("dashboard");
+  const [activeTab, setActiveTab] = useState("dashboard"); // dashboard | schedule | simulator | academics | pyqs | profile | subject_detail
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
   const [pyqSubjectFilter, setPyqSubjectFilter] = useState("All");
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showCutDateModal, setShowCutDateModal] = useState(false);
   const [cutModalDate, setCutModalDate] = useState(() => formatDateKey(new Date()));
+  const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [previewResource, setPreviewResource] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
-  const [toasts, setToasts] = useState([]);
+  const [toast, setToast] = useState(null);
 
-  // ---- PWA Install Banner State ----
+  // ---- PWA Install Banner ----
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [pwaDismissed, setPwaDismissed] = useState(() => {
     try {
@@ -1193,16 +1060,27 @@ export default function App() {
     }
   });
 
-  // ---- Toast Helper ----
-  const pushToast = useCallback((message, tone = "neutral") => {
-    const id = uid("toast");
-    setToasts((prev) => [...prev, { id, message, tone }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+  const pushToast = useCallback((message, type = "info") => {
+    setToast({ id: Date.now(), message, type });
   }, []);
 
-  // ---- Persist Local State ----
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Listen for PWA beforeinstallprompt
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  // Persist local states
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
@@ -1223,10 +1101,9 @@ export default function App() {
 
   useEffect(() => {
     try {
-      if (authSession) localStorage.setItem(AUTH_KEY, JSON.stringify(authSession));
-      else localStorage.removeItem(AUTH_KEY);
+      localStorage.setItem(SITE_SETTINGS_KEY, JSON.stringify(siteSettings));
     } catch {}
-  }, [authSession]);
+  }, [siteSettings]);
 
   useEffect(() => {
     try {
@@ -1234,26 +1111,25 @@ export default function App() {
     } catch {}
   }, [supabaseCfg]);
 
-  // ---- PWA beforeinstallprompt listener ----
   useEffect(() => {
-    const handler = (e) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-    window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
-  }, []);
+    try {
+      if (authSession) localStorage.setItem(AUTH_KEY, JSON.stringify(authSession));
+      else localStorage.removeItem(AUTH_KEY);
+    } catch {}
+  }, [authSession]);
 
-  // ---- Fetch Cloud Resources & Sponsors when Supabase is configured ----
+  // ---- Fetch Cloud Resources, Sponsors & Site Settings when Supabase is configured ----
   const refreshCloudPublicData = useCallback(async () => {
     if (!sb.isConfigured) return;
     try {
-      const [cloudRes, cloudSp] = await Promise.all([
+      const [cloudRes, cloudSp, cloudSettings] = await Promise.all([
         sb.fetchResources().catch(() => null),
         sb.fetchSponsors().catch(() => null),
+        sb.fetchSiteSettings().catch(() => null),
       ]);
       if (Array.isArray(cloudRes)) setResources(cloudRes);
       if (Array.isArray(cloudSp)) setSponsors(cloudSp);
+      if (cloudSettings) setSiteSettings(cloudSettings);
     } catch {
       // Keep local fallback
     }
@@ -1263,32 +1139,33 @@ export default function App() {
     refreshCloudPublicData();
   }, [refreshCloudPublicData]);
 
-  // ---- Auto-sync Student Workspace to Supabase when logged in ----
+  // ---- Debounced Cloud Sync for Logged-in Student ----
   const syncTimerRef = useRef(null);
   useEffect(() => {
-    if (!sb.isConfigured || !authSession?.accessToken || !authSession?.userId) {
-      setSyncStatus(sb.isConfigured ? "idle" : "offline");
-      return;
-    }
+    if (!sb.isConfigured || !authSession?.accessToken || !authSession?.userId) return;
+    setSyncState("syncing");
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(async () => {
-      setSyncStatus("syncing");
       try {
         await sb.upsertWorkspace(
-          authSession.userId,
-          authSession.username,
-          workspace,
+          {
+            userId: authSession.userId,
+            username: authSession.username,
+            workspaceData: workspace,
+          },
           authSession.accessToken
         );
-        setSyncStatus("synced");
+        setSyncState("synced");
       } catch {
-        setSyncStatus("error");
+        setSyncState("error");
       }
     }, 900);
-    return () => clearTimeout(syncTimerRef.current);
-  }, [workspace, sb, authSession]);
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [workspace, authSession, sb]);
 
-  // ---- Active Semester & Derived Attendance Stats ----
+  // ---- Active Semester & Derived Attendance Engine ----
   const activeSemester = useMemo(() => {
     return (
       workspace.semesters.find((s) => s.id === workspace.activeSemesterId) ||
@@ -1297,7 +1174,7 @@ export default function App() {
   }, [workspace]);
 
   const stats = useMemo(
-    () => computeAttendanceStats(activeSemester, workspace.profile.threshold || 75),
+    () => computeSemesterStats(activeSemester, workspace.profile.threshold),
     [activeSemester, workspace.profile.threshold]
   );
 
@@ -1306,28 +1183,31 @@ export default function App() {
     [sponsors]
   );
 
-  // ---- Workspace Mutators ----
+  // ---- Workspace Mutation Helpers ----
   const updateActiveSemester = useCallback((updater) => {
     setWorkspace((prev) => ({
       ...prev,
-      semesters: prev.semesters.map((sem) =>
-        sem.id === prev.activeSemesterId ? updater(sem) : sem
+      semesters: prev.semesters.map((s) =>
+        s.id === prev.activeSemesterId ? updater(s) : s
       ),
     }));
   }, []);
 
   const setAttendanceOverride = useCallback(
-    (dateStr, slotId, status) => {
+    (dateKey, slotId, status) => {
       updateActiveSemester((sem) => {
         const nextOverrides = { ...(sem.overrides || {}) };
-        const dayMap = { ...(nextOverrides[dateStr] || {}) };
+        const dayMap = { ...(nextOverrides[dateKey] || {}) };
         if (status === "present") {
           delete dayMap[slotId];
         } else {
           dayMap[slotId] = status;
         }
-        if (Object.keys(dayMap).length === 0) delete nextOverrides[dateStr];
-        else nextOverrides[dateStr] = dayMap;
+        if (Object.keys(dayMap).length === 0) {
+          delete nextOverrides[dateKey];
+        } else {
+          nextOverrides[dateKey] = dayMap;
+        }
         return { ...sem, overrides: nextOverrides };
       });
     },
@@ -1335,29 +1215,31 @@ export default function App() {
   );
 
   const setWholeDayStatus = useCallback(
-    (dateStr, status) => {
-      const dow = getDayOfWeek(dateStr);
-      const slots = activeSemester.timetable.filter((s) => s.day === dow);
+    (dateKey, status) => {
+      const dow = parseDateKey(dateKey).getDay();
       updateActiveSemester((sem) => {
+        const daySlots = sem.timetable.filter((sl) => sl.day === dow);
         const nextOverrides = { ...(sem.overrides || {}) };
         if (status === "present") {
-          delete nextOverrides[dateStr];
+          delete nextOverrides[dateKey];
         } else {
           const dayMap = {};
-          slots.forEach((s) => {
-            dayMap[s.id] = status;
-          });
-          nextOverrides[dateStr] = dayMap;
+          for (const sl of daySlots) {
+            dayMap[sl.id] = status;
+          }
+          nextOverrides[dateKey] = dayMap;
         }
         return { ...sem, overrides: nextOverrides };
       });
-      pushToast(
-        `Marked ${formatReadableDate(dateStr)} as ${
-          status === "present" ? "All Present" : status === "absent" ? "Full Cut Day" : "Holiday / Off"
-        }`
-      );
+      const label =
+        status === "absent"
+          ? "Marked full cut day"
+          : status === "cancelled"
+          ? "Marked holiday / off"
+          : "Reset day to all present";
+      pushToast(`${label} (${formatShortDate(dateKey)}).`);
     },
-    [activeSemester.timetable, updateActiveSemester, pushToast]
+    [updateActiveSemester, pushToast]
   );
 
   const updateSubjectField = useCallback(
@@ -1370,27 +1252,46 @@ export default function App() {
     [updateActiveSemester]
   );
 
+  const addNewSubject = useCallback(
+    (subData) => {
+      updateActiveSemester((sem) => ({
+        ...sem,
+        subjects: [
+          ...sem.subjects,
+          {
+            id: uid("sub"),
+            code: subData.code.trim().toUpperCase(),
+            name: subData.name.trim(),
+            credits: Math.max(1, Number(subData.credits) || 3),
+            tentativeTotalClasses: Math.max(1, Number(subData.tentativeTotalClasses) || 36),
+            targetGrade: "A",
+            syllabus: [],
+            marks: [],
+          },
+        ],
+      }));
+      pushToast(`Added ${subData.code.trim().toUpperCase()}.`);
+    },
+    [updateActiveSemester, pushToast]
+  );
+
   const openSubjectDetail = (subjectId) => {
     setSelectedSubjectId(subjectId);
-    setActiveTab("subject-detail");
+    setActiveTab("subject_detail");
   };
 
-  const openPyqsForSubject = (subjectCode) => {
-    setPyqSubjectFilter(subjectCode || "All");
+  const openPyqsForSubject = (subjectCode = "All") => {
+    setPyqSubjectFilter(subjectCode);
     setActiveTab("pyqs");
   };
 
   const handleInstallPwa = async () => {
     if (deferredPrompt) {
       deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === "accepted") {
-        setPwaDismissed(true);
-        localStorage.setItem(PWA_DISMISSED_KEY, "1");
-      }
+      await deferredPrompt.userChoice;
       setDeferredPrompt(null);
     } else {
-      pushToast("Use your browser menu → 'Add to Home Screen' to install BITMate.");
+      pushToast("Use your browser menu → Add to Home Screen to install BITMate.");
     }
   };
 
@@ -1401,61 +1302,53 @@ export default function App() {
     } catch {}
   };
 
-  // ---- Navigation Items ----
   const navItems = [
-    { id: "dashboard", label: "Dashboard", icon: Home },
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "schedule", label: "Schedule", icon: Calendar },
-    { id: "simulator", label: "Bunk Sim", icon: Sliders },
-    { id: "academics", label: "Academics", icon: CheckSquare },
-    { id: "pyqs", label: "PYQs & Notes", icon: FileText },
+    { id: "simulator", label: "Simulator", icon: Sliders },
+    { id: "academics", label: "Academics", icon: GraduationCap },
+    { id: "pyqs", label: "PYQs & Notes", icon: BookOpen },
     { id: "profile", label: "Profile & Data", icon: User },
   ];
 
-  // ==========================================================================
-  // RENDER
-  // ==========================================================================
   return (
-    <div className="min-h-screen bg-[#f8f9fa] text-neutral-900 font-sans antialiased selection:bg-neutral-900 selection:text-white">
-      {/* Crisp Typography & Tabular Nums CSS */}
+    <div
+      className="min-h-screen bg-[#f8f9fa] text-neutral-900 antialiased selection:bg-neutral-900 selection:text-white"
+      style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
+    >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
-        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8f9fa; }
-        .font-mono, .tabular-nums { font-variant-numeric: tabular-nums; }
-        .font-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+        .font-mono-num {
+          font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+          font-variant-numeric: tabular-nums;
+        }
       `}</style>
 
       <div className="flex min-h-screen">
         {/* ================= DESKTOP SIDEBAR ================= */}
-        <aside className="hidden md:flex md:flex-col w-64 bg-white border-r border-neutral-200 fixed inset-y-0 left-0 z-30">
-          <div className="px-5 py-5 border-b border-neutral-200 flex items-center justify-between">
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-white border-r border-neutral-200 sticky top-0 h-screen shrink-0">
+          <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-neutral-900 text-white flex items-center justify-center font-mono font-bold text-xs tracking-tighter">
+              <div className="w-8 h-8 rounded-lg bg-neutral-900 text-white flex items-center justify-center font-mono text-xs font-bold">
                 BM
               </div>
               <div>
-                <h1 className="text-sm font-bold tracking-tight text-neutral-900 leading-none">
-                  BITMate
-                </h1>
-                <p className="text-[11px] text-neutral-500 mt-1 truncate max-w-[130px]">
+                <h1 className="text-sm font-semibold tracking-tight text-neutral-900">BITMate</h1>
+                <p className="text-[11px] text-neutral-500 truncate max-w-[130px]">
                   {activeSemester.name}
                 </p>
               </div>
             </div>
             <span
               title={
-                syncStatus === "synced"
-                  ? "Cloud synced"
+                authSession
+                  ? `Cloud Sync: ${syncState}`
                   : sb.isConfigured
-                  ? "Cloud ready"
-                  : "Offline mode"
+                  ? "Supabase Ready (Guest Mode)"
+                  : "Offline Local Mode"
               }
-              className="text-neutral-400"
+              className="p-1.5 rounded-md bg-neutral-100 text-neutral-600"
             >
-              {syncStatus === "synced" || syncStatus === "syncing" ? (
-                <Cloud className="w-4 h-4 text-neutral-800" />
-              ) : (
-                <CloudOff className="w-4 h-4" />
-              )}
+              {authSession ? <Cloud className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
             </span>
           </div>
 
@@ -1464,12 +1357,12 @@ export default function App() {
               const Icon = item.icon;
               const isActive =
                 activeTab === item.id ||
-                (activeTab === "subject-detail" && item.id === "dashboard");
+                (activeTab === "subject_detail" && item.id === "dashboard");
               return (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
                     isActive
                       ? "bg-neutral-900 text-white"
                       : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
@@ -1480,97 +1373,68 @@ export default function App() {
                 </button>
               );
             })}
-
-            <div className="pt-4 mt-4 border-t border-neutral-200 space-y-1">
-              <button
-                onClick={() => {
-                  setCutModalDate(formatDateKey(new Date()));
-                  setShowCutDateModal(true);
-                }}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-neutral-700 hover:bg-neutral-100 transition-colors"
-              >
-                <Scissors className="w-4 h-4 shrink-0" />
-                <span>Cut Any Date</span>
-              </button>
-              <button
-                onClick={() => setShowAdminModal(true)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
-              >
-                <Shield className="w-4 h-4 shrink-0" />
-                <span>Admin Backend</span>
-              </button>
-            </div>
           </nav>
 
-          {/* Student Account Footer */}
-          <div className="p-3 border-t border-neutral-200">
+          <div className="p-3 border-t border-neutral-200 space-y-2">
             <button
               onClick={() => setShowAuthModal(true)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 transition-colors text-left"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-xs transition-colors"
             >
-              <div className="min-w-0">
-                <p className="text-xs font-mono font-semibold text-neutral-900 truncate">
-                  @{authSession?.username || workspace.profile.handle || "guest"}
-                </p>
-                <p className="text-[11px] text-neutral-500">
-                  {authSession ? "Cloud Sync Active" : "Local Device Only"}
-                </p>
-              </div>
-              {authSession ? (
-                <Cloud className="w-3.5 h-3.5 text-neutral-700 shrink-0" />
-              ) : (
+              <span className="flex items-center gap-2 truncate font-medium text-neutral-800">
                 <LogIn className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              )}
+                {authSession ? `@${authSession.username}` : "Student Sync Login"}
+              </span>
+              <span className="text-[10px] font-mono text-neutral-500">
+                {authSession ? "Synced" : "Offline"}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setShowAdminModal(true)}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-xs font-medium text-neutral-700 transition-colors"
+            >
+              <Shield className="w-3.5 h-3.5 text-neutral-500" />
+              <span>Admin Backend</span>
             </button>
           </div>
+
+          <CreatorCreditBanner siteSettings={siteSettings} compact />
         </aside>
 
         {/* ================= MAIN CONTENT WRAPPER ================= */}
-        <div className="flex-1 flex flex-col md:pl-64 min-w-0 pb-20 md:pb-8">
-          {/* MOBILE TOP HEADER BAR */}
-          <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-neutral-200 px-4 h-14 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-md bg-neutral-900 text-white flex items-center justify-center font-mono font-bold text-[11px]">
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Mobile Top Header */}
+          <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-neutral-200 px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-md bg-neutral-900 text-white flex items-center justify-center font-mono text-[11px] font-bold shrink-0">
                 BM
               </div>
-              <div>
-                <span className="text-sm font-bold tracking-tight block leading-none">BITMate</span>
-                <span className="text-[10px] text-neutral-500 font-mono">
-                  @{authSession?.username || workspace.profile.handle}
-                </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold leading-tight text-neutral-900">BITMate</p>
+                <p className="text-[10px] text-neutral-500 truncate">{activeSemester.name}</p>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() => {
-                  setCutModalDate(formatDateKey(new Date()));
-                  setShowCutDateModal(true);
-                }}
-                className="p-2 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100"
-                title="Cut Any Date"
+                onClick={() => setShowAuthModal(true)}
+                className="px-2.5 py-1.5 rounded-lg border border-neutral-200 text-[11px] font-medium text-neutral-700 flex items-center gap-1"
               >
-                <Scissors className="w-4 h-4" />
+                {authSession ? <Cloud className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+                <span>{authSession ? authSession.username : "Sync"}</span>
               </button>
               <button
                 onClick={() => setShowAdminModal(true)}
-                className="p-2 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100"
-                title="Admin Backend"
+                aria-label="Admin Backend"
+                className="p-2 rounded-lg border border-neutral-200 text-neutral-700"
               >
-                <Shield className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setShowAuthModal(true)}
-                className="p-2 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100"
-                title="Student Login / Sync"
-              >
-                {authSession ? <Cloud className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+                <Shield className="w-3.5 h-3.5" />
               </button>
             </div>
           </header>
 
-          {/* DISMISSIBLE PWA INSTALL BANNER */}
+          {/* Dismissible PWA Install Banner */}
           {!pwaDismissed && (
-            <div className="bg-white border-b border-neutral-200 px-4 md:px-8 py-2.5 flex items-center justify-between gap-3">
+            <div className="bg-white border-b border-neutral-200 px-4 py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Smartphone className="w-4 h-4 text-neutral-700 shrink-0" />
                 <p className="text-xs text-neutral-700 truncate">
@@ -1581,14 +1445,14 @@ export default function App() {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={handleInstallPwa}
-                  className="px-2.5 py-1 rounded-md bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+                  className="px-2.5 py-1 rounded-md bg-neutral-900 text-white text-[11px] font-medium hover:bg-neutral-800"
                 >
-                  Add to Home
+                  Add to Home Screen
                 </button>
                 <button
                   onClick={dismissPwaBanner}
-                  className="p-1 rounded-md text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100"
                   aria-label="Dismiss install banner"
+                  className="p-1 rounded-md text-neutral-400 hover:text-neutral-700"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1596,16 +1460,19 @@ export default function App() {
             </div>
           )}
 
-          {/* PAGE CONTENT */}
-          <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-8 py-6">
+          {/* Main Active View */}
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
             {activeTab === "dashboard" && (
               <DashboardView
                 semester={activeSemester}
                 stats={stats}
                 threshold={workspace.profile.threshold}
                 sponsor={activeSponsor}
+                siteSettings={siteSettings}
                 onToggleStatus={setAttendanceOverride}
                 onOpenSubject={openSubjectDetail}
+                onOpenAddSubject={() => setShowAddSubjectModal(true)}
+                onOpenSchedule={() => setActiveTab("schedule")}
                 onOpenCutModal={() => {
                   setCutModalDate(formatDateKey(new Date()));
                   setShowCutDateModal(true);
@@ -1622,6 +1489,7 @@ export default function App() {
                 onToggleStatus={setAttendanceOverride}
                 onSetWholeDay={setWholeDayStatus}
                 onUpdateSemester={updateActiveSemester}
+                onOpenAddSubject={() => setShowAddSubjectModal(true)}
                 pushToast={pushToast}
               />
             )}
@@ -1631,36 +1499,19 @@ export default function App() {
                 semester={activeSemester}
                 stats={stats}
                 threshold={workspace.profile.threshold}
+                onOpenAddSubject={() => setShowAddSubjectModal(true)}
                 onUpdateTentative={(subId, val) =>
                   updateSubjectField(subId, { tentativeTotalClasses: val })
                 }
               />
             )}
 
-            {activeTab === "subject-detail" && selectedSubjectId && (
-              <SubjectDetailView
-                semester={activeSemester}
-                subjectId={selectedSubjectId}
-                stats={stats}
-                threshold={workspace.profile.threshold}
-                onBack={() => setActiveTab("dashboard")}
-                onUpdateSubject={updateSubjectField}
-                onOpenPyqs={openPyqsForSubject}
-                pushToast={pushToast}
-              />
-            )}
-
             {activeTab === "academics" && (
               <AcademicsView
+                workspace={workspace}
                 semester={activeSemester}
-                profile={workspace.profile}
+                onUpdateWorkspace={setWorkspace}
                 onUpdateSemester={updateActiveSemester}
-                onUpdateProfile={(patch) =>
-                  setWorkspace((prev) => ({
-                    ...prev,
-                    profile: { ...prev.profile, ...patch },
-                  }))
-                }
                 pushToast={pushToast}
               />
             )}
@@ -1670,8 +1521,8 @@ export default function App() {
                 resources={resources}
                 subjects={activeSemester.subjects}
                 sponsor={activeSponsor}
-                initialSubject={pyqSubjectFilter}
-                onPreview={(res) => setPreviewResource(res)}
+                initialSubjectFilter={pyqSubjectFilter}
+                onOpenPreview={setPreviewResource}
                 onOpenAdmin={() => setShowAdminModal(true)}
               />
             )}
@@ -1682,6 +1533,7 @@ export default function App() {
                 activeSemester={activeSemester}
                 stats={stats}
                 authSession={authSession}
+                siteSettings={siteSettings}
                 sb={sb}
                 onUpdateWorkspace={setWorkspace}
                 onUpdateSemester={updateActiveSemester}
@@ -1691,33 +1543,45 @@ export default function App() {
                 pushToast={pushToast}
               />
             )}
+
+            {activeTab === "subject_detail" && (
+              <SubjectDetailView
+                subject={activeSemester.subjects.find((s) => s.id === selectedSubjectId)}
+                stat={stats.subjectMap[selectedSubjectId]}
+                threshold={workspace.profile.threshold}
+                onBack={() => setActiveTab("dashboard")}
+                onUpdateSubject={(patch) => updateSubjectField(selectedSubjectId, patch)}
+                onOpenPyqs={(code) => openPyqsForSubject(code)}
+                pushToast={pushToast}
+              />
+            )}
           </main>
         </div>
-
-        {/* ================= MOBILE BOTTOM NAVIGATION BAR ================= */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-neutral-200 px-1 py-1.5 grid grid-cols-6 gap-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive =
-              activeTab === item.id ||
-              (activeTab === "subject-detail" && item.id === "dashboard");
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center py-1 rounded-lg transition-colors ${
-                  isActive ? "text-neutral-900 font-semibold" : "text-neutral-500"
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${isActive ? "stroke-[2.25]" : ""}`} />
-                <span className="text-[10px] mt-0.5 truncate max-w-full px-0.5">
-                  {item.label.split(" ")[0]}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
       </div>
+
+      {/* ================= MOBILE BOTTOM NAVIGATION ================= */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-neutral-200 px-1 py-1.5 grid grid-cols-6">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            activeTab === item.id ||
+            (activeTab === "subject_detail" && item.id === "dashboard");
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center justify-center py-1 rounded-md transition-colors ${
+                isActive ? "text-neutral-900 font-semibold" : "text-neutral-400"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span className="text-[10px] mt-0.5 truncate max-w-full">
+                {item.label.split(" ")[0]}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* ================= MODALS ================= */}
       {showAuthModal && (
@@ -1725,28 +1589,23 @@ export default function App() {
           sb={sb}
           authSession={authSession}
           workspace={workspace}
-          onClose={() => setShowAuthModal(false)}
           onSuccess={(session, pulledWorkspace) => {
             setAuthSession(session);
             if (pulledWorkspace && Array.isArray(pulledWorkspace.semesters)) {
               setWorkspace(pulledWorkspace);
-              pushToast(`Signed in as @${session.username} — workspace synced.`);
+              pushToast(`Signed in as @${session.username} and restored workspace.`);
             } else {
-              setWorkspace((prev) => ({
-                ...prev,
-                profile: { ...prev.profile, handle: session.username },
-              }));
-              pushToast(`Signed in as @${session.username}.`);
+              pushToast(`Signed in as @${session.username}. Cloud sync enabled.`);
             }
             setShowAuthModal(false);
           }}
-          onSignOut={async () => {
-            if (authSession?.accessToken) await sb.signOut(authSession.accessToken);
+          onSignOut={() => {
             setAuthSession(null);
-            pushToast("Signed out. Continuing offline on this device.");
+            setSyncState("idle");
+            pushToast("Switched to offline mode on this device.");
             setShowAuthModal(false);
           }}
-          pushToast={pushToast}
+          onClose={() => setShowAuthModal(false)}
         />
       )}
 
@@ -1758,6 +1617,16 @@ export default function App() {
           onToggleStatus={setAttendanceOverride}
           onSetWholeDay={setWholeDayStatus}
           onClose={() => setShowCutDateModal(false)}
+        />
+      )}
+
+      {showAddSubjectModal && (
+        <AddSubjectModal
+          onAdd={(sub) => {
+            addNewSubject(sub);
+            setShowAddSubjectModal(false);
+          }}
+          onClose={() => setShowAddSubjectModal(false)}
         />
       )}
 
@@ -1774,6 +1643,8 @@ export default function App() {
           setResources={setResources}
           sponsors={sponsors}
           setSponsors={setSponsors}
+          siteSettings={siteSettings}
+          setSiteSettings={setSiteSettings}
           subjects={activeSemester.subjects}
           onRefreshCloud={refreshCloudPublicData}
           onClose={() => setShowAdminModal(false)}
@@ -1789,48 +1660,25 @@ export default function App() {
       )}
 
       {confirmState && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white border border-neutral-200 rounded-xl max-w-sm w-full p-5 shadow-lg">
-            <h3 className="text-sm font-semibold text-neutral-900">{confirmState.title}</h3>
-            <p className="text-xs text-neutral-600 mt-1.5 leading-relaxed">
-              {confirmState.message}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                onClick={() => setConfirmState(null)}
-                className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  confirmState.onConfirm?.();
-                  setConfirmState(null);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700"
-              >
-                {confirmState.confirmLabel || "Confirm"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          onConfirm={() => {
+            confirmState.onConfirm();
+            setConfirmState(null);
+          }}
+          onCancel={() => setConfirmState(null)}
+        />
       )}
 
-      {/* TOAST STACK */}
-      <div className="fixed bottom-20 md:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto px-3.5 py-2.5 rounded-lg border shadow-sm text-xs font-medium flex items-center gap-2 ${
-              t.tone === "error"
-                ? "bg-red-50 border-red-200 text-red-800"
-                : "bg-neutral-900 border-neutral-800 text-white"
-            }`}
-          >
-            <span>{t.message}</span>
-          </div>
-        ))}
-      </div>
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-20 lg:bottom-6 right-4 z-50 bg-neutral-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-medium flex items-center gap-2 border border-neutral-700 max-w-sm">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1843,95 +1691,78 @@ function DashboardView({
   stats,
   threshold,
   sponsor,
+  siteSettings,
   onToggleStatus,
   onOpenSubject,
+  onOpenAddSubject,
+  onOpenSchedule,
   onOpenCutModal,
   onOpenPyqs,
   onOpenAcademics,
 }) {
-  const todayDow = getDayOfWeek(stats.today);
-  const todaySlots = useMemo(
-    () =>
-      semester.timetable
-        .filter((s) => s.day === todayDow)
-        .sort((a, b) => a.start.localeCompare(b.start)),
-    [semester.timetable, todayDow]
+  const todayDow = parseDateKey(stats.today).getDay();
+  const todaySlots = semester.timetable
+    .filter((sl) => sl.day === todayDow)
+    .sort((a, b) => (a.start || "").localeCompare(b.start || ""));
+  const todayOverrides = semester.overrides?.[stats.today] || {};
+
+  const upcomingExams = [...(semester.exams || [])]
+    .filter((e) => daysBetween(stats.today, e.date) >= 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const nextExam = upcomingExams[0] || null;
+  const nextExamDays = nextExam ? daysBetween(stats.today, nextExam.date) : null;
+
+  const highPendingTasks = (semester.tasks || []).filter(
+    (t) => !t.completed && t.priority === "High"
   );
-
-  const nextExam = useMemo(() => {
-    const upcoming = [...semester.exams]
-      .filter((e) => e.date >= stats.today)
-      .sort((a, b) => a.date.localeCompare(b.date));
-    return upcoming[0] || null;
-  }, [semester.exams, stats.today]);
-
-  const highPriorityPending = useMemo(
-    () => semester.tasks.filter((t) => !t.done && t.priority === "High").length,
-    [semester.tasks]
-  );
-
-  const totalPendingTasks = useMemo(
-    () => semester.tasks.filter((t) => !t.done).length,
-    [semester.tasks]
-  );
-
-  const subjectLookup = useMemo(() => {
-    const m = {};
-    semester.subjects.forEach((s) => (m[s.id] = s));
-    return m;
-  }, [semester.subjects]);
 
   return (
     <div className="space-y-6">
       {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-neutral-900">Dashboard</h2>
-          <p className="text-xs text-neutral-500 mt-0.5 font-mono">
-            {formatReadableDate(stats.today)} • Default-Present Engine Active
+          <p className="text-xs text-neutral-500 mt-0.5">
+            {formatFullDate(stats.today)} · Default-Present tracking ({threshold}% target)
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onOpenCutModal}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
           >
-            <Scissors className="w-3.5 h-3.5" />
-            Cut Any Date
+            <Calendar className="w-3.5 h-3.5" /> Cut Any Date
           </button>
           <button
             onClick={onOpenPyqs}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-neutral-200 text-neutral-800 text-xs font-medium hover:bg-neutral-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-50"
           >
-            <FileText className="w-3.5 h-3.5" />
-            PYQs & Notes
+            <BookOpen className="w-3.5 h-3.5" /> PYQs & Notes
           </button>
         </div>
       </div>
 
-      {/* Low Attendance / Zero Bunk Warning Banners */}
-      {stats.atRiskSubjects.length > 0 && (
-        <div className="bg-red-50/70 border border-red-200 rounded-xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-red-800 text-xs font-semibold">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>Attendance Alert ({stats.atRiskSubjects.length} subject{stats.atRiskSubjects.length > 1 ? "s" : ""} need attention)</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {stats.atRiskSubjects.map((st) => (
-              <button
-                key={st.subject.id}
-                onClick={() => onOpenSubject(st.subject.id)}
-                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-white border border-red-200 text-xs text-red-900 hover:bg-red-50 transition-colors"
-              >
-                <span className="font-mono font-semibold">{st.subject.code}</span>
-                <span className="font-mono tabular-nums">{st.pct.toFixed(1)}%</span>
-                <span className="text-red-600">
-                  {st.isBelowThreshold
-                    ? `Need ${st.classesNeededNow} class${st.classesNeededNow === 1 ? "" : "es"}`
-                    : "0 safe bunks left"}
-                </span>
-              </button>
-            ))}
+      {/* Low Attendance Warning Banners */}
+      {stats.lowSubjects.length > 0 && (
+        <div className="bg-white border border-red-200 rounded-xl p-4 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+          <div className="text-xs space-y-1">
+            <p className="font-semibold text-neutral-900">
+              Attendance Alert ({stats.lowSubjects.length} subject
+              {stats.lowSubjects.length > 1 ? "s" : ""} need attention)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {stats.lowSubjects.map((st) => (
+                <button
+                  key={st.subject.id}
+                  onClick={() => onOpenSubject(st.subject.id)}
+                  className="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 font-mono text-[11px] hover:bg-red-100"
+                >
+                  {st.subject.code}: {st.pct.toFixed(1)}% (
+                  {st.pct < threshold ? `Need +${st.recoveryNeeded}` : "0 safe bunks"})
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1939,110 +1770,137 @@ function DashboardView({
       {/* 4 Top KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white border border-neutral-200 rounded-xl p-4">
-          <p className="text-xs text-neutral-500 font-medium">Overall Attendance</p>
-          <p className="text-2xl font-mono font-semibold tabular-nums mt-1.5 text-neutral-900">
-            {stats.overallPct.toFixed(1)}%
+          <p className="text-[11px] font-medium text-neutral-500">Overall Attendance</p>
+          <p
+            className={`text-2xl font-semibold font-mono-num mt-1 ${
+              stats.totalHeld > 0 && stats.overallPct < threshold
+                ? "text-red-600"
+                : "text-neutral-900"
+            }`}
+          >
+            {stats.totalHeld > 0 ? `${stats.overallPct.toFixed(1)}%` : "—"}
           </p>
-          <p className="text-[11px] text-neutral-500 font-mono tabular-nums mt-1">
-            {stats.overallPresent} / {stats.overallHeld} held • Target {threshold}%
+          <p className="text-[11px] text-neutral-500 font-mono-num mt-1">
+            {stats.totalPresent}/{stats.totalHeld} held classes
           </p>
         </div>
 
         <div className="bg-white border border-neutral-200 rounded-xl p-4">
-          <p className="text-xs text-neutral-500 font-medium">Leaves Left</p>
-          <p className="text-2xl font-mono font-semibold tabular-nums mt-1.5 text-neutral-900">
-            {stats.totalRemainingSemesterLeaves}
+          <p className="text-[11px] font-medium text-neutral-500">Leaves Left</p>
+          <p className="text-2xl font-semibold font-mono-num mt-1 text-neutral-900">
+            {stats.totalRemainingLeaves}
           </p>
-          <p className="text-[11px] text-neutral-500 font-mono tabular-nums mt-1">
-            Sem Plan • {stats.totalSafeBunksNow} safe bunks now
+          <p className="text-[11px] text-neutral-500 font-mono-num mt-1">
+            Plan · {stats.totalSafeBunksNow} safe now
           </p>
         </div>
 
         <button
           onClick={onOpenAcademics}
-          className="bg-white border border-neutral-200 rounded-xl p-4 text-left hover:border-neutral-300 transition-colors"
+          className="text-left bg-white border border-neutral-200 rounded-xl p-4 hover:border-neutral-300 transition-colors"
         >
-          <p className="text-xs text-neutral-500 font-medium">Next Upcoming Exam</p>
-          {nextExam ? (
-            <>
-              <p className="text-2xl font-mono font-semibold tabular-nums mt-1.5 text-neutral-900">
-                T-{daysBetween(stats.today, nextExam.date)}d
-              </p>
-              <p className="text-[11px] text-neutral-500 truncate mt-1">
-                {nextExam.subjectCode} • {nextExam.title}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-2xl font-mono font-semibold mt-1.5 text-neutral-400">—</p>
-              <p className="text-[11px] text-neutral-500 mt-1">No exams scheduled</p>
-            </>
-          )}
+          <p className="text-[11px] font-medium text-neutral-500">Next Exam</p>
+          <p className="text-2xl font-semibold font-mono-num mt-1 text-neutral-900">
+            {nextExam ? `T-${nextExamDays}d` : "—"}
+          </p>
+          <p className="text-[11px] text-neutral-500 truncate mt-1">
+            {nextExam ? `${nextExam.subjectCode} · ${nextExam.title}` : "No exams scheduled"}
+          </p>
         </button>
 
         <button
           onClick={onOpenAcademics}
-          className="bg-white border border-neutral-200 rounded-xl p-4 text-left hover:border-neutral-300 transition-colors"
+          className="text-left bg-white border border-neutral-200 rounded-xl p-4 hover:border-neutral-300 transition-colors"
         >
-          <p className="text-xs text-neutral-500 font-medium">High-Priority Tasks</p>
-          <p className="text-2xl font-mono font-semibold tabular-nums mt-1.5 text-neutral-900">
-            {highPriorityPending}
+          <p className="text-[11px] font-medium text-neutral-500">High-Priority Tasks</p>
+          <p className="text-2xl font-semibold font-mono-num mt-1 text-neutral-900">
+            {highPendingTasks.length}
           </p>
-          <p className="text-[11px] text-neutral-500 font-mono tabular-nums mt-1">
-            {totalPendingTasks} total pending
+          <p className="text-[11px] text-neutral-500 truncate mt-1">
+            {highPendingTasks[0] ? highPendingTasks[0].title : "All clear"}
           </p>
         </button>
       </div>
 
-      {/* Active Sponsor Slot */}
-      {sponsor && <SponsorCard sponsor={sponsor} />}
+      {/* Active Sponsor Banner */}
+      <SponsorCard sponsor={sponsor} />
 
-      {/* Today's Quick-Logger Schedule */}
+      {/* Today's Quick Logger */}
       <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-neutral-900">Today's Schedule</h3>
-            <p className="text-xs text-neutral-500">
-              Present by default — tap Cut or Off to log an override.
+            <h3 className="text-sm font-semibold text-neutral-900">
+              Today&apos;s Schedule ({DAY_NAMES[todayDow]})
+            </h3>
+            <p className="text-[11px] text-neutral-500">
+              Assumed Present by default. Tap Cut or Off only when needed.
             </p>
           </div>
-          <span className="text-xs font-mono text-neutral-500">{DAY_NAMES[todayDow]}</span>
+          <button
+            onClick={onOpenSchedule}
+            className="text-xs font-medium text-neutral-600 hover:text-neutral-900"
+          >
+            Edit Timetable
+          </button>
         </div>
 
         {todaySlots.length === 0 ? (
-          <div className="p-8 text-center text-xs text-neutral-500">
-            No classes scheduled for {DAY_NAMES[todayDow]}. Enjoy your day off.
+          <div className="p-8 text-center space-y-2.5">
+            <p className="text-xs text-neutral-500">
+              {semester.subjects.length === 0
+                ? "Add your subjects and timetable slots to start tracking attendance."
+                : `No classes scheduled for ${DAY_NAMES[todayDow]}.`}
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              {semester.subjects.length === 0 ? (
+                <button
+                  onClick={onOpenAddSubject}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Your First Subject
+                </button>
+              ) : (
+                <button
+                  onClick={onOpenSchedule}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+                >
+                  <Calendar className="w-3.5 h-3.5" /> Manage Timetable
+                </button>
+              )}
+            </div>
           </div>
         ) : (
-          <div className="divide-y divide-neutral-200">
+          <div className="divide-y divide-neutral-100">
             {todaySlots.map((slot) => {
-              const sub = subjectLookup[slot.subjectId];
-              const status = getEffectiveStatus(stats.today, slot.id, semester.overrides);
+              const sub = semester.subjects.find((s) => s.id === slot.subjectId);
+              if (!sub) return null;
+              const status = todayOverrides[slot.id] || "present";
               return (
                 <div
                   key={slot.id}
                   className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <span className="text-xs font-mono tabular-nums text-neutral-500 w-24 shrink-0">
+                    <div className="text-[11px] font-mono-num text-neutral-500 w-24 shrink-0">
                       {slot.start}–{slot.end}
-                    </span>
+                    </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => sub && onOpenSubject(sub.id)}
-                          className="text-sm font-semibold text-neutral-900 hover:underline truncate"
-                        >
-                          {sub ? `${sub.code} · ${sub.name}` : "Unknown Subject"}
-                        </button>
-                      </div>
-                      <p className="text-xs text-neutral-500 mt-0.5">
-                        {slot.type} • {slot.room}
+                      <button
+                        onClick={() => onOpenSubject(sub.id)}
+                        className="text-sm font-medium text-neutral-900 hover:underline truncate block text-left"
+                      >
+                        <span className="font-mono text-xs mr-1.5 text-neutral-500">
+                          {sub.code}
+                        </span>
+                        {sub.name}
+                      </button>
+                      <p className="text-[11px] text-neutral-500">
+                        {slot.type} {slot.room ? `· ${slot.room}` : ""}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {["present", "absent", "off"].map((st) => (
+                    {["present", "absent", "cancelled"].map((st) => (
                       <StatusPill
                         key={st}
                         status={st}
@@ -2062,69 +1920,82 @@ function DashboardView({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">Subject Standing</h3>
-          <span className="text-xs text-neutral-500">Click any subject for charts & syllabus</span>
+          <button
+            onClick={onOpenAddSubject}
+            className="inline-flex items-center gap-1 text-xs font-medium text-neutral-700 hover:text-neutral-900"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Subject
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {semester.subjects.map((sub) => {
-            const st = stats.bySubject[sub.id];
-            const barColor = st.isBelowThreshold ? "bg-red-600" : "bg-neutral-900";
-            return (
-              <button
-                key={sub.id}
-                onClick={() => onOpenSubject(sub.id)}
-                className="bg-white border border-neutral-200 rounded-xl p-4 text-left hover:border-neutral-400 transition-colors flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-mono font-semibold text-neutral-500">
-                      {sub.code} • {sub.credits} Cr
+        {semester.subjects.length === 0 ? (
+          <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-8 text-center space-y-3">
+            <BookOpen className="w-6 h-6 text-neutral-400 mx-auto" />
+            <div>
+              <p className="text-sm font-semibold text-neutral-900">No subjects added yet</p>
+              <p className="text-xs text-neutral-500 mt-1">
+                Add your semester courses to track attendance percentages, safe bunks, and syllabus progress.
+              </p>
+            </div>
+            <button
+              onClick={onOpenAddSubject}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Your First Subject
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {semester.subjects.map((sub) => {
+              const st = stats.subjectMap[sub.id];
+              const isBelow = st.held > 0 && st.pct < threshold;
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => onOpenSubject(sub.id)}
+                  className="text-left bg-white border border-neutral-200 rounded-xl p-4 hover:border-neutral-400 transition-colors space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] text-neutral-500">{sub.code}</span>
+                      <h4 className="text-sm font-semibold text-neutral-900 truncate">
+                        {sub.name}
+                      </h4>
+                    </div>
+                    <span
+                      className={`font-mono-num text-sm font-semibold shrink-0 ${
+                        isBelow ? "text-red-600" : "text-neutral-900"
+                      }`}
+                    >
+                      {st.held > 0 ? `${st.pct.toFixed(1)}%` : "—"}
                     </span>
-                    <h4 className="text-sm font-semibold text-neutral-900 truncate mt-0.5">
-                      {sub.name}
-                    </h4>
                   </div>
-                  <span
-                    className={`text-sm font-mono font-semibold tabular-nums px-2 py-0.5 rounded-md border ${
-                      st.isBelowThreshold
-                        ? "bg-red-50 text-red-700 border-red-200"
-                        : "bg-neutral-50 text-neutral-900 border-neutral-200"
-                    }`}
-                  >
-                    {st.pct.toFixed(1)}%
-                  </span>
-                </div>
 
-                {/* Progress Bar */}
-                <div>
-                  <div className="h-1.5 w-full bg-neutral-100 rounded-full overflow-hidden">
+                  <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${barColor}`}
-                      style={{ width: `${Math.min(100, Math.max(0, st.pct))}%` }}
+                      className={`h-full rounded-full ${isBelow ? "bg-red-600" : "bg-neutral-900"}`}
+                      style={{ width: `${Math.min(100, st.held > 0 ? st.pct : 0)}%` }}
                     />
                   </div>
-                  <div className="mt-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-neutral-600">
+
+                  <div className="flex items-center justify-between text-[11px] text-neutral-500 font-mono-num">
                     <span>
-                      {st.present}/{st.held} held (Est {st.tentativeTotal})
+                      {st.present}/{st.held} held
                     </span>
-                    <span
-                      className={
-                        st.remainingSemesterLeaves < 0
-                          ? "text-red-600 font-semibold"
-                          : "text-neutral-700"
-                      }
-                    >
-                      {st.remainingSemesterLeaves >= 0
-                        ? `${st.remainingSemesterLeaves} sem leaves left`
-                        : `${Math.abs(st.remainingSemesterLeaves)} over budget`}
+                    <span className={st.remainingLeaves < 0 ? "text-red-600 font-medium" : ""}>
+                      {st.remainingLeaves >= 0
+                        ? `${st.remainingLeaves} sem leaves left`
+                        : `${Math.abs(st.remainingLeaves)} over budget`}
                     </span>
                   </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
+
+      <CreatorCreditBanner siteSettings={siteSettings} />
     </div>
   );
 }
@@ -2138,11 +2009,12 @@ function ScheduleView({
   onToggleStatus,
   onSetWholeDay,
   onUpdateSemester,
+  onOpenAddSubject,
   pushToast,
 }) {
   const [subTab, setSubTab] = useState("timetable"); // timetable | calendar | history
   const [selectedDay, setSelectedDay] = useState(() => {
-    const d = getDayOfWeek(stats.today);
+    const d = new Date().getDay();
     return d === 0 ? 1 : d;
   });
 
@@ -2155,22 +2027,22 @@ function ScheduleView({
     room: "LH-101",
   });
 
+  useEffect(() => {
+    if (!newSlot.subjectId && semester.subjects.length > 0) {
+      setNewSlot((prev) => ({ ...prev, subjectId: semester.subjects[0].id }));
+    }
+  }, [semester.subjects, newSlot.subjectId]);
+
   // Calendar state
   const [calMonth, setCalMonth] = useState(() => {
-    const d = new Date();
-    return { year: d.getFullYear(), month: d.getMonth() };
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
   });
   const [selectedCalDate, setSelectedCalDate] = useState(stats.today);
 
   // History filter state
-  const [histSubject, setHistSubject] = useState("All");
-  const [histStatus, setHistStatus] = useState("All");
-
-  const subjectLookup = useMemo(() => {
-    const m = {};
-    semester.subjects.forEach((s) => (m[s.id] = s));
-    return m;
-  }, [semester.subjects]);
+  const [histSubject, setHistSubject] = useState("all");
+  const [histStatus, setHistStatus] = useState("all");
 
   const handleAddSlot = (e) => {
     e.preventDefault();
@@ -2179,7 +2051,11 @@ function ScheduleView({
       ...sem,
       timetable: [
         ...sem.timetable,
-        { id: uid("tt"), day: selectedDay, ...newSlot },
+        {
+          id: uid("slot"),
+          day: selectedDay,
+          ...newSlot,
+        },
       ],
     }));
     pushToast("Class slot added to timetable.");
@@ -2188,66 +2064,47 @@ function ScheduleView({
   const handleDeleteSlot = (slotId) => {
     onUpdateSemester((sem) => ({
       ...sem,
-      timetable: sem.timetable.filter((s) => s.id !== slotId),
+      timetable: sem.timetable.filter((sl) => sl.id !== slotId),
     }));
-    pushToast("Class slot removed.");
+    pushToast("Slot removed.");
   };
 
+  const daySlots = semester.timetable
+    .filter((sl) => sl.day === selectedDay)
+    .sort((a, b) => (a.start || "").localeCompare(b.start || ""));
+
   // Calendar Grid calculation
-  const calendarDays = useMemo(() => {
-    const firstDay = new Date(calMonth.year, calMonth.month, 1);
-    const startPad = firstDay.getDay();
-    const totalDays = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
-    const cells = [];
-    for (let i = 0; i < startPad; i++) cells.push(null);
-    for (let d = 1; d <= totalDays; d++) {
-      cells.push(formatDateKey(new Date(calMonth.year, calMonth.month, d)));
-    }
-    return cells;
-  }, [calMonth]);
+  const firstDayOfMonth = new Date(calMonth.year, calMonth.month, 1);
+  const daysInMonth = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
+  const startOffset = firstDayOfMonth.getDay();
+  const calCells = [];
+  for (let i = 0; i < startOffset; i++) calCells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    calCells.push(formatDateKey(new Date(calMonth.year, calMonth.month, d)));
+  }
 
-  const selectedCalSlots = useMemo(() => {
-    const dow = getDayOfWeek(selectedCalDate);
-    return semester.timetable
-      .filter((s) => s.day === dow)
-      .sort((a, b) => a.start.localeCompare(b.start));
-  }, [semester.timetable, selectedCalDate]);
+  const calSelectedDow = parseDateKey(selectedCalDate).getDay();
+  const calSelectedSlots = semester.timetable
+    .filter((sl) => sl.day === calSelectedDow)
+    .sort((a, b) => (a.start || "").localeCompare(b.start || ""));
+  const calSelectedOverrides = semester.overrides?.[selectedCalDate] || {};
 
-  // Chronological Attendance History
-  const historyGroups = useMemo(() => {
-    const dates = Object.keys(stats.dailySummary).sort((a, b) => b.localeCompare(a));
-    return dates
-      .map((date) => {
-        const items = stats.dailySummary[date].items.filter((item) => {
-          if (histSubject !== "All" && item.slot.subjectId !== histSubject) return false;
-          if (histStatus !== "All") {
-            const mapped =
-              histStatus === "Present"
-                ? "present"
-                : histStatus === "Absent"
-                ? "absent"
-                : "off";
-            if (item.status !== mapped) return false;
-          }
-          return true;
-        });
-        return { date, items };
-      })
-      .filter((g) => g.items.length > 0);
-  }, [stats.dailySummary, histSubject, histStatus]);
+  // Chronological History
+  const sortedDates = Object.keys(stats.historyByDate).sort((a, b) => b.localeCompare(a));
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
             Schedule & Attendance
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Mon–Sat timetable, monthly attendance calendar, and chronological logs.
+            Manage Mon–Sat slots, inspect the monthly calendar, or filter chronological logs.
           </p>
         </div>
-        <div className="inline-flex bg-white border border-neutral-200 rounded-lg p-1 self-start">
+
+        <div className="inline-flex rounded-lg border border-neutral-200 bg-white p-1 self-start">
           {[
             { id: "timetable", label: "Timetable" },
             { id: "calendar", label: "Calendar" },
@@ -2268,159 +2125,189 @@ function ScheduleView({
         </div>
       </div>
 
-      {/* SUBTAB 1: MON-SAT TIMETABLE */}
+      {/* TAB 1: MON-SAT TIMETABLE */}
       {subTab === "timetable" && (
         <div className="space-y-4">
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="flex flex-wrap gap-1.5">
             {WEEKDAYS.map((d) => (
               <button
                 key={d.id}
                 onClick={() => setSelectedDay(d.id)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors shrink-0 ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
                   selectedDay === d.id
                     ? "bg-neutral-900 text-white border-neutral-900"
-                    : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+                    : "bg-white text-neutral-600 border-neutral-200 hover:border-neutral-400"
                 }`}
               >
-                {d.full}
+                {d.short}
               </button>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">
-                  {WEEKDAYS.find((d) => d.id === selectedDay)?.full} Slots
+                <h3 className="text-sm font-semibold text-neutral-900">
+                  {WEEKDAYS.find((d) => d.id === selectedDay)?.label} Classes
                 </h3>
                 <span className="text-xs font-mono text-neutral-500">
-                  {semester.timetable.filter((s) => s.day === selectedDay).length} classes
+                  {daySlots.length} slot{daySlots.length !== 1 ? "s" : ""}
                 </span>
               </div>
-              <div className="divide-y divide-neutral-200">
-                {semester.timetable
-                  .filter((s) => s.day === selectedDay)
-                  .sort((a, b) => a.start.localeCompare(b.start))
-                  .map((slot) => {
-                    const sub = subjectLookup[slot.subjectId];
+
+              {daySlots.length === 0 ? (
+                <div className="p-8 text-center text-xs text-neutral-500">
+                  No classes scheduled for this day yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-neutral-100">
+                  {daySlots.map((slot) => {
+                    const sub = semester.subjects.find((s) => s.id === slot.subjectId);
                     return (
                       <div
                         key={slot.id}
                         className="px-5 py-3.5 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3.5 min-w-0">
-                          <span className="text-xs font-mono tabular-nums text-neutral-500 w-24 shrink-0">
+                          <span className="font-mono-num text-xs text-neutral-500 w-24 shrink-0">
                             {slot.start}–{slot.end}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-neutral-900 truncate">
-                              {sub ? `${sub.code} · ${sub.name}` : "Unknown Subject"}
+                            <p className="text-sm font-medium text-neutral-900 truncate">
+                              <span className="font-mono text-xs text-neutral-500 mr-1.5">
+                                {sub?.code || "SUB"}
+                              </span>
+                              {sub?.name || "Unknown Subject"}
                             </p>
-                            <p className="text-xs text-neutral-500">
-                              {slot.type} • {slot.room}
+                            <p className="text-[11px] text-neutral-500">
+                              {slot.type} {slot.room ? `· ${slot.room}` : ""}
                             </p>
                           </div>
                         </div>
                         <button
                           onClick={() => handleDeleteSlot(slot.id)}
-                          className="p-1.5 rounded-md text-neutral-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                          title="Delete slot"
+                          aria-label="Delete slot"
+                          className="p-1.5 rounded-md text-neutral-400 hover:text-red-600 hover:bg-red-50"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     );
                   })}
-                {semester.timetable.filter((s) => s.day === selectedDay).length === 0 && (
-                  <div className="p-8 text-center text-xs text-neutral-500">
-                    No classes scheduled for this day.
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Add Slot Form */}
-            <form
-              onSubmit={handleAddSlot}
-              className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3.5 self-start"
-            >
-              <h3 className="text-sm font-semibold text-neutral-900">Add Class Slot</h3>
-              <div>
-                <label className="block text-xs text-neutral-600 mb-1">Subject</label>
-                <select
-                  value={newSlot.subjectId}
-                  onChange={(e) => setNewSlot({ ...newSlot, subjectId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+            {semester.subjects.length === 0 ? (
+              <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-5 text-center space-y-3 self-start">
+                <p className="text-xs font-semibold text-neutral-900">Add a subject first</p>
+                <p className="text-xs text-neutral-500">
+                  Create your subjects before assigning them to your weekly timetable.
+                </p>
+                <button
+                  onClick={onOpenAddSubject}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
                 >
-                  {semester.subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} — {s.name}
-                    </option>
-                  ))}
-                </select>
+                  <Plus className="w-3.5 h-3.5" /> Add Subject
+                </button>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+            ) : (
+              <form
+                onSubmit={handleAddSlot}
+                className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3.5 self-start"
+              >
+                <h3 className="text-sm font-semibold text-neutral-900">Add Class Slot</h3>
+
                 <div>
-                  <label className="block text-xs text-neutral-600 mb-1">Start</label>
-                  <input
-                    type="time"
-                    value={newSlot.start}
-                    onChange={(e) => setNewSlot({ ...newSlot, start: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-neutral-600 mb-1">End</label>
-                  <input
-                    type="time"
-                    value={newSlot.end}
-                    onChange={(e) => setNewSlot({ ...newSlot, end: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs text-neutral-600 mb-1">Type</label>
+                  <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                    Subject
+                  </label>
                   <select
-                    value={newSlot.type}
-                    onChange={(e) => setNewSlot({ ...newSlot, type: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+                    value={newSlot.subjectId}
+                    onChange={(e) => setNewSlot({ ...newSlot, subjectId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
                   >
-                    <option>Lecture</option>
-                    <option>Lab</option>
-                    <option>Tutorial</option>
+                    {semester.subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs text-neutral-600 mb-1">Room</label>
-                  <input
-                    type="text"
-                    value={newSlot.room}
-                    onChange={(e) => setNewSlot({ ...newSlot, room: e.target.value })}
-                    placeholder="LH-204"
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs"
-                  />
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                      Start
+                    </label>
+                    <input
+                      type="time"
+                      value={newSlot.start}
+                      onChange={(e) => setNewSlot({ ...newSlot, start: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                      End
+                    </label>
+                    <input
+                      type="time"
+                      value={newSlot.end}
+                      onChange={(e) => setNewSlot({ ...newSlot, end: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                    />
+                  </div>
                 </div>
-              </div>
-              <button
-                type="submit"
-                className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 inline-flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add to {WEEKDAYS.find((d) => d.id === selectedDay)?.label}
-              </button>
-            </form>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                      Type
+                    </label>
+                    <select
+                      value={newSlot.type}
+                      onChange={(e) => setNewSlot({ ...newSlot, type: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+                    >
+                      <option value="Lecture">Lecture</option>
+                      <option value="Lab">Lab</option>
+                      <option value="Tutorial">Tutorial</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                      Room
+                    </label>
+                    <input
+                      type="text"
+                      value={newSlot.room}
+                      onChange={(e) => setNewSlot({ ...newSlot, room: e.target.value })}
+                      placeholder="LH-201"
+                      className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add to{" "}
+                  {WEEKDAYS.find((d) => d.id === selectedDay)?.label}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
 
-      {/* SUBTAB 2: INTERACTIVE MONTHLY CALENDAR */}
+      {/* TAB 2: INTERACTIVE MONTHLY CALENDAR */}
       {subTab === "calendar" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-xl p-5">
-            <div className="flex items-center justify-between mb-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-neutral-900">
                 {new Date(calMonth.year, calMonth.month, 1).toLocaleDateString("en-IN", {
                   month: "long",
@@ -2433,10 +2320,10 @@ function ScheduleView({
                     setCalMonth((prev) =>
                       prev.month === 0
                         ? { year: prev.year - 1, month: 11 }
-                        : { ...prev, month: prev.month - 1 }
+                        : { year: prev.year, month: prev.month - 1 }
                     )
                   }
-                  className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-50"
+                  className="p-1.5 rounded-md border border-neutral-200 hover:bg-neutral-50"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -2445,234 +2332,241 @@ function ScheduleView({
                     setCalMonth((prev) =>
                       prev.month === 11
                         ? { year: prev.year + 1, month: 0 }
-                        : { ...prev, month: prev.month + 1 }
+                        : { year: prev.year, month: prev.month + 1 }
                     )
                   }
-                  className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-50"
+                  className="p-1.5 rounded-md border border-neutral-200 hover:bg-neutral-50"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono text-neutral-400 mb-2">
-              {DAY_NAMES.map((d) => (
-                <div key={d}>{d}</div>
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono text-neutral-400">
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                <div key={d} className="py-1">
+                  {d}
+                </div>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-1.5">
-              {calendarDays.map((dateStr, idx) => {
-                if (!dateStr) return <div key={`empty-${idx}`} />;
-                const sum = stats.dailySummary[dateStr];
-                const isSelected = selectedCalDate === dateStr;
-                const isToday = dateStr === stats.today;
-                let dotColor = null;
-                if (sum) {
-                  if (sum.absent > 0) dotColor = "bg-red-600";
-                  else if (sum.off === sum.total) dotColor = "bg-neutral-400";
-                  else dotColor = "bg-emerald-600";
-                }
+
+            <div className="grid grid-cols-7 gap-1">
+              {calCells.map((dateKey, idx) => {
+                if (!dateKey) return <div key={`empty_${idx}`} className="h-12" />;
+                const summary = stats.daySummary[dateKey];
+                const isSelected = dateKey === selectedCalDate;
+                const isToday = dateKey === stats.today;
                 return (
                   <button
-                    key={dateStr}
-                    onClick={() => setSelectedCalDate(dateStr)}
-                    className={`h-11 rounded-lg border flex flex-col items-center justify-center gap-1 transition-colors ${
+                    key={dateKey}
+                    onClick={() => setSelectedCalDate(dateKey)}
+                    className={`h-12 rounded-lg border flex flex-col items-center justify-center transition-colors ${
                       isSelected
                         ? "bg-neutral-900 text-white border-neutral-900"
                         : isToday
-                        ? "bg-neutral-50 border-neutral-400 text-neutral-900"
-                        : "bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+                        ? "bg-neutral-100 text-neutral-900 border-neutral-300"
+                        : "bg-white text-neutral-700 border-neutral-100 hover:border-neutral-300"
                     }`}
                   >
-                    <span className="text-xs font-mono tabular-nums">
-                      {Number(dateStr.split("-")[2])}
+                    <span className="text-xs font-mono-num">{Number(dateKey.slice(8))}</span>
+                    <span className="h-1.5 mt-1 flex items-center">
+                      {summary === "present" && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isSelected ? "bg-white" : "bg-neutral-900"
+                          }`}
+                        />
+                      )}
+                      {summary === "absent" && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                      )}
+                      {summary === "cancelled" && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-neutral-400" />
+                      )}
                     </span>
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        dotColor || "bg-transparent"
-                      }`}
-                    />
                   </button>
                 );
               })}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-neutral-200 flex flex-wrap gap-4 text-[11px] text-neutral-500">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-600" /> All Present
+            <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-neutral-100 text-[11px] text-neutral-500">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-neutral-900" /> All Present
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-red-600" /> Has Cut
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-red-500" /> Has Cut
               </span>
-              <span className="inline-flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-neutral-400" /> Holiday / Off
               </span>
             </div>
           </div>
 
-          {/* Side Panel for Selected Date */}
-          <div className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-col justify-between gap-4">
-            <div className="space-y-3">
-              <div>
-                <h3 className="text-sm font-semibold text-neutral-900">
-                  {formatReadableDate(selectedCalDate)}
-                </h3>
-                <p className="text-xs font-mono text-neutral-500">{selectedCalDate}</p>
-              </div>
-
-              {selectedCalSlots.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    onClick={() => onSetWholeDay(selectedCalDate, "present")}
-                    className="px-2 py-1 rounded border border-neutral-200 text-[11px] font-medium hover:bg-neutral-50"
-                  >
-                    All Present
-                  </button>
-                  <button
-                    onClick={() => onSetWholeDay(selectedCalDate, "absent")}
-                    className="px-2 py-1 rounded border border-red-200 text-[11px] font-medium text-red-700 hover:bg-red-50"
-                  >
-                    Full Cut Day
-                  </button>
-                  <button
-                    onClick={() => onSetWholeDay(selectedCalDate, "off")}
-                    className="px-2 py-1 rounded border border-neutral-200 text-[11px] font-medium text-neutral-600 hover:bg-neutral-100"
-                  >
-                    Holiday / Off
-                  </button>
-                </div>
-              )}
-
-              <div className="divide-y divide-neutral-200 border-t border-neutral-200">
-                {selectedCalSlots.length === 0 ? (
-                  <p className="py-6 text-xs text-neutral-500 text-center">
-                    No classes scheduled on this day.
-                  </p>
-                ) : (
-                  selectedCalSlots.map((slot) => {
-                    const sub = subjectLookup[slot.subjectId];
-                    const status = getEffectiveStatus(selectedCalDate, slot.id, semester.overrides);
-                    return (
-                      <div key={slot.id} className="py-3 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-neutral-900 truncate">
-                            {sub ? `${sub.code} · ${sub.name}` : "Unknown"}
-                          </span>
-                          <span className="text-[11px] font-mono text-neutral-500 shrink-0">
-                            {slot.start}
-                          </span>
-                        </div>
-                        <div className="flex gap-1.5">
-                          {["present", "absent", "off"].map((st) => (
-                            <StatusPill
-                              key={st}
-                              status={st}
-                              compact
-                              active={status === st}
-                              onClick={() => onToggleStatus(selectedCalDate, slot.id, st)}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+          {/* Calendar Day Inspector */}
+          <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4 self-start">
+            <div>
+              <p className="text-xs font-mono text-neutral-500">{selectedCalDate}</p>
+              <h3 className="text-sm font-semibold text-neutral-900">
+                {formatFullDate(selectedCalDate)}
+              </h3>
             </div>
+
+            {calSelectedSlots.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => onSetWholeDay(selectedCalDate, "absent")}
+                  className="px-2.5 py-1 rounded-md border border-red-200 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                >
+                  Full Cut Day
+                </button>
+                <button
+                  onClick={() => onSetWholeDay(selectedCalDate, "cancelled")}
+                  className="px-2.5 py-1 rounded-md border border-neutral-200 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50"
+                >
+                  Holiday / Off
+                </button>
+                <button
+                  onClick={() => onSetWholeDay(selectedCalDate, "present")}
+                  className="px-2.5 py-1 rounded-md border border-neutral-200 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50"
+                >
+                  All Present
+                </button>
+              </div>
+            )}
+
+            {calSelectedSlots.length === 0 ? (
+              <p className="text-xs text-neutral-500 py-4">
+                No classes scheduled on {DAY_NAMES[calSelectedDow]}.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {calSelectedSlots.map((slot) => {
+                  const sub = semester.subjects.find((s) => s.id === slot.subjectId);
+                  if (!sub) return null;
+                  const status = calSelectedOverrides[slot.id] || "present";
+                  return (
+                    <div
+                      key={slot.id}
+                      className="p-3 rounded-lg border border-neutral-200 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-neutral-900 truncate">
+                          <span className="font-mono text-neutral-500 mr-1">{sub.code}</span>
+                          {sub.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-neutral-400">
+                          {slot.start}
+                        </span>
+                      </div>
+                      <div className="flex gap-1.5">
+                        {["present", "absent", "cancelled"].map((st) => (
+                          <StatusPill
+                            key={st}
+                            status={st}
+                            compact
+                            active={status === st}
+                            onClick={() => onToggleStatus(selectedCalDate, slot.id, st)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* SUBTAB 3: CHRONOLOGICAL ATTENDANCE HISTORY */}
+      {/* TAB 3: CHRONOLOGICAL ATTENDANCE HISTORY */}
       {subTab === "history" && (
         <div className="space-y-4">
           <div className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-wrap items-center gap-3">
+            <Filter className="w-4 h-4 text-neutral-400" />
             <select
               value={histSubject}
               onChange={(e) => setHistSubject(e.target.value)}
               className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs bg-white"
             >
-              <option value="All">All Subjects</option>
+              <option value="all">All Subjects</option>
               {semester.subjects.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.code} — {s.name}
                 </option>
               ))}
             </select>
-            <div className="flex gap-1">
-              {["All", "Present", "Absent", "Cancelled"].map((st) => (
-                <button
-                  key={st}
-                  onClick={() => setHistStatus(st)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border ${
-                    histStatus === st
-                      ? "bg-neutral-900 text-white border-neutral-900"
-                      : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
+            <select
+              value={histStatus}
+              onChange={(e) => setHistStatus(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs bg-white"
+            >
+              <option value="all">All Statuses</option>
+              <option value="present">Present</option>
+              <option value="absent">Absent (Cut)</option>
+              <option value="cancelled">Cancelled (Off)</option>
+            </select>
           </div>
 
-          <div className="space-y-3">
-            {historyGroups.length === 0 ? (
-              <div className="bg-white border border-neutral-200 rounded-xl p-8 text-center text-xs text-neutral-500">
-                No attendance entries match the selected filters.
-              </div>
-            ) : (
-              historyGroups.slice(0, 45).map((grp) => (
-                <div
-                  key={grp.date}
-                  className="bg-white border border-neutral-200 rounded-xl overflow-hidden"
-                >
-                  <div className="px-4 py-2.5 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-neutral-900">
-                      {formatReadableDate(grp.date)}
-                    </span>
-                    <span className="text-[11px] font-mono text-neutral-500">{grp.date}</span>
-                  </div>
-                  <div className="divide-y divide-neutral-200">
-                    {grp.items.map(({ slot, status }) => {
-                      const sub = subjectLookup[slot.subjectId];
-                      return (
+          {sortedDates.length === 0 ? (
+            <div className="bg-white border border-neutral-200 rounded-xl p-8 text-center text-xs text-neutral-500">
+              No attendance history recorded yet. Add subjects and timetable slots first.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {sortedDates.map((dateKey) => {
+                const items = stats.historyByDate[dateKey].filter(
+                  (it) =>
+                    (histSubject === "all" || it.subject.id === histSubject) &&
+                    (histStatus === "all" || it.status === histStatus)
+                );
+                if (items.length === 0) return null;
+                return (
+                  <div
+                    key={dateKey}
+                    className="bg-white border border-neutral-200 rounded-xl overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-neutral-800">
+                        {formatFullDate(dateKey)}
+                      </span>
+                      <span className="text-[11px] font-mono text-neutral-500">{dateKey}</span>
+                    </div>
+                    <div className="divide-y divide-neutral-100">
+                      {items.map((it) => (
                         <div
-                          key={`${grp.date}-${slot.id}`}
+                          key={`${dateKey}_${it.slot.id}`}
                           className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="text-xs font-mono text-neutral-500 w-14 shrink-0">
-                              {slot.start}
+                            <span className="font-mono text-[11px] text-neutral-500 w-20 shrink-0">
+                              {it.slot.start}
                             </span>
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-neutral-900 truncate">
-                                {sub ? `${sub.code} · ${sub.name}` : "Unknown"}
-                              </p>
-                              <p className="text-[11px] text-neutral-500">
-                                {slot.type} • {slot.room}
-                              </p>
-                            </div>
+                            <span className="text-xs font-medium text-neutral-900 truncate">
+                              <span className="font-mono text-neutral-500 mr-1.5">
+                                {it.subject.code}
+                              </span>
+                              {it.subject.name}
+                            </span>
                           </div>
                           <div className="flex gap-1.5 shrink-0">
-                            {["present", "absent", "off"].map((st) => (
+                            {["present", "absent", "cancelled"].map((st) => (
                               <StatusPill
                                 key={st}
                                 status={st}
                                 compact
-                                active={status === st}
-                                onClick={() => onToggleStatus(grp.date, slot.id, st)}
+                                active={it.status === st}
+                                onClick={() => onToggleStatus(dateKey, it.slot.id, st)}
                               />
                             ))}
                           </div>
                         </div>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -2682,30 +2576,69 @@ function ScheduleView({
 // ============================================================================
 // 11. BUNK & LEAVE SIMULATOR VIEW
 // ============================================================================
-function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
+function SimulatorView({ semester, stats, threshold, onOpenAddSubject, onUpdateTentative }) {
   const [rangeStart, setRangeStart] = useState(() => addDays(stats.today, 1));
   const [rangeEnd, setRangeEnd] = useState(() => addDays(stats.today, 5));
   const [extraCuts, setExtraCuts] = useState({});
 
   const multiDayImpact = useMemo(() => {
-    const counts = {};
-    semester.subjects.forEach((s) => (counts[s.id] = 0));
+    const missedCount = {};
     if (rangeStart && rangeEnd && rangeStart <= rangeEnd) {
       let cur = rangeStart;
       let guard = 0;
-      while (cur <= rangeEnd && guard < 120) {
+      while (cur <= rangeEnd && guard < 90) {
         guard++;
-        const dow = getDayOfWeek(cur);
-        semester.timetable
-          .filter((sl) => sl.day === dow)
-          .forEach((sl) => {
-            if (counts[sl.subjectId] !== undefined) counts[sl.subjectId]++;
-          });
+        const dow = parseDateKey(cur).getDay();
+        for (const sl of semester.timetable) {
+          if (sl.day === dow) {
+            missedCount[sl.subjectId] = (missedCount[sl.subjectId] || 0) + 1;
+          }
+        }
         cur = addDays(cur, 1);
       }
     }
-    return counts;
-  }, [rangeStart, rangeEnd, semester.subjects, semester.timetable]);
+    return semester.subjects.map((sub) => {
+      const st = stats.subjectMap[sub.id];
+      const missed = missedCount[sub.id] || 0;
+      const newHeld = st.held + missed;
+      const projPct = newHeld > 0 ? (st.present / newHeld) * 100 : 100;
+      return {
+        subject: sub,
+        currentPct: st.pct,
+        missed,
+        projPct,
+        recovery: calcRecoveryClasses(st.present, newHeld, threshold),
+      };
+    });
+  }, [rangeStart, rangeEnd, semester, stats, threshold]);
+
+  if (semester.subjects.length === 0) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
+            Bunk & Leave Simulator
+          </h2>
+          <p className="text-xs text-neutral-500 mt-0.5">
+            Plan multi-day trips or simulate consecutive cuts per subject.
+          </p>
+        </div>
+        <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-10 text-center space-y-3">
+          <Sliders className="w-6 h-6 text-neutral-400 mx-auto" />
+          <p className="text-sm font-semibold text-neutral-900">No subjects to simulate yet</p>
+          <p className="text-xs text-neutral-500">
+            Add your subjects and timetable slots first to simulate leaves and safe bunks.
+          </p>
+          <button
+            onClick={onOpenAddSubject}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Your First Subject
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -2714,7 +2647,7 @@ function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
           Bunk & Leave Simulator
         </h2>
         <p className="text-xs text-neutral-500 mt-0.5">
-          Plan multi-day trips or simulate consecutive cuts per subject.
+          Calculate exact multi-day leave impact and test per-subject &ldquo;What-If&rdquo; cuts.
         </p>
       </div>
 
@@ -2724,14 +2657,12 @@ function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
           <div>
             <h3 className="text-sm font-semibold text-neutral-900">Multi-Day Leave Simulator</h3>
             <p className="text-xs text-neutral-500">
-              Calculates exact scheduled classes missed between selected dates.
+              Counts scheduled timetable slots across your chosen date range.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <div>
-              <label className="block text-[10px] font-mono uppercase text-neutral-500 mb-0.5">
-                From
-              </label>
+              <label className="block text-[10px] font-mono text-neutral-500">From</label>
               <input
                 type="date"
                 value={rangeStart}
@@ -2740,9 +2671,7 @@ function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-mono uppercase text-neutral-500 mb-0.5">
-                To
-              </label>
+              <label className="block text-[10px] font-mono text-neutral-500">To</label>
               <input
                 type="date"
                 value={rangeEnd}
@@ -2754,110 +2683,93 @@ function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-neutral-200 text-[11px] font-mono uppercase text-neutral-500">
+              <tr className="border-b border-neutral-200 text-neutral-500 font-mono text-[11px]">
                 <th className="py-2 pr-4">Subject</th>
-                <th className="py-2 px-3 text-right">Current %</th>
-                <th className="py-2 px-3 text-right">Missed</th>
-                <th className="py-2 px-3 text-right">Projected %</th>
-                <th className="py-2 pl-3 text-right">Status</th>
+                <th className="py-2 px-3">Current</th>
+                <th className="py-2 px-3">Missed</th>
+                <th className="py-2 px-3">Projected</th>
+                <th className="py-2 pl-3">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-200 text-xs">
-              {semester.subjects.map((sub) => {
-                const st = stats.bySubject[sub.id];
-                const missed = multiDayImpact[sub.id] || 0;
-                const projHeld = st.held + missed;
-                const projPct = projHeld > 0 ? (st.present / projHeld) * 100 : 100;
-                const safe = projPct >= threshold;
-                return (
-                  <tr key={sub.id}>
-                    <td className="py-2.5 pr-4 font-medium text-neutral-900">
-                      <span className="font-mono text-neutral-500 mr-1.5">{sub.code}</span>
-                      {sub.name}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-neutral-600">
-                      {st.pct.toFixed(1)}%
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold">
-                      +{missed}
-                    </td>
-                    <td
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
-                        safe ? "text-neutral-900" : "text-red-600"
-                      }`}
-                    >
-                      {projPct.toFixed(1)}%
-                    </td>
-                    <td className="py-2.5 pl-3 text-right">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded text-[11px] font-mono ${
-                          safe
-                            ? "bg-neutral-100 text-neutral-700"
-                            : "bg-red-50 text-red-700 border border-red-200"
-                        }`}
-                      >
-                        {safe ? "Safe" : "Below Target"}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
+            <tbody className="divide-y divide-neutral-100">
+              {multiDayImpact.map((row) => (
+                <tr key={row.subject.id}>
+                  <td className="py-2.5 pr-4 font-medium text-neutral-900">
+                    <span className="font-mono text-neutral-500 mr-1.5">{row.subject.code}</span>
+                    {row.subject.name}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono-num">{row.currentPct.toFixed(1)}%</td>
+                  <td className="py-2.5 px-3 font-mono-num">+{row.missed}</td>
+                  <td
+                    className={`py-2.5 px-3 font-mono-num font-semibold ${
+                      row.projPct < threshold ? "text-red-600" : "text-neutral-900"
+                    }`}
+                  >
+                    {row.projPct.toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 pl-3 text-[11px] font-mono">
+                    {row.projPct < threshold ? (
+                      <span className="text-red-600">Recover +{row.recovery}</span>
+                    ) : (
+                      <span className="text-neutral-600">Safe</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </section>
 
-      {/* Per-Subject "What-If" Bunk Sliders */}
+      {/* Per-Subject What-If Bunk Sliders */}
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-neutral-900">Per-Subject "What-If" Simulator</h3>
+        <h3 className="text-sm font-semibold text-neutral-900">
+          Per-Subject &ldquo;What-If&rdquo; Bunk Slider
+        </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {semester.subjects.map((sub) => {
-            const st = stats.bySubject[sub.id];
-            const cuts = extraCuts[sub.id] || 0;
-            const projHeld = st.held + cuts;
+            const st = stats.subjectMap[sub.id];
+            const extra = extraCuts[sub.id] || 0;
+            const projHeld = st.held + extra;
             const projPct = projHeld > 0 ? (st.present / projHeld) * 100 : 100;
-            const recovery =
-              projPct < threshold && threshold < 100
-                ? Math.ceil((threshold * projHeld - 100 * st.present) / (100 - threshold))
-                : 0;
-            const projSemLeavesLeft = st.maxAllowedLeaves - (st.absent + cuts);
+            const recovery = calcRecoveryClasses(st.present, projHeld, threshold);
 
             return (
               <div
                 key={sub.id}
-                className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3.5"
+                className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[11px] font-mono text-neutral-500">{sub.code}</span>
-                    <h4 className="text-sm font-semibold text-neutral-900">{sub.name}</h4>
+                  <div className="min-w-0">
+                    <span className="font-mono text-[11px] text-neutral-500">{sub.code}</span>
+                    <h4 className="text-sm font-semibold text-neutral-900 truncate">{sub.name}</h4>
                   </div>
-                  <div className="text-right">
-                    <span
-                      className={`text-base font-mono font-semibold tabular-nums ${
+                  <div className="text-right font-mono-num">
+                    <p
+                      className={`text-sm font-semibold ${
                         projPct < threshold ? "text-red-600" : "text-neutral-900"
                       }`}
                     >
                       {projPct.toFixed(1)}%
-                    </span>
-                    <p className="text-[10px] font-mono text-neutral-500">
-                      {st.present}/{projHeld} classes
+                    </p>
+                    <p className="text-[10px] text-neutral-500">
+                      {recovery > 0 ? `Need +${recovery} to recover` : "Above target"}
                     </p>
                   </div>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-neutral-600">Simulate extra cuts</span>
-                    <span className="font-mono font-semibold text-neutral-900">+{cuts}</span>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono text-neutral-600">
+                    <span>Extra consecutive cuts</span>
+                    <span className="font-semibold text-neutral-900">+{extra}</span>
                   </div>
                   <input
                     type="range"
                     min="0"
                     max="15"
-                    value={cuts}
+                    value={extra}
                     onChange={(e) =>
                       setExtraCuts({ ...extraCuts, [sub.id]: Number(e.target.value) })
                     }
@@ -2865,25 +2777,27 @@ function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-200 text-[11px] font-mono">
-                  <div className="flex items-center gap-1.5 text-neutral-600">
-                    <span>Est Total:</span>
+                <div className="pt-2 border-t border-neutral-100 flex items-center justify-between text-[11px]">
+                  <span className="text-neutral-500">
+                    Sem Leave Budget:{" "}
+                    <strong className="font-mono-num text-neutral-900">
+                      {st.remainingLeaves}
+                    </strong>{" "}
+                    / {st.maxAllowedLeaves}
+                  </span>
+                  <label className="flex items-center gap-1.5 text-neutral-500">
+                    <span>Tentative Total:</span>
                     <input
                       type="number"
                       min="1"
                       max="200"
-                      value={sub.tentativeTotalClasses}
+                      value={sub.tentativeTotalClasses || 36}
                       onChange={(e) =>
                         onUpdateTentative(sub.id, Math.max(1, Number(e.target.value) || 1))
                       }
-                      className="w-14 px-1.5 py-0.5 rounded border border-neutral-200 text-center font-mono text-neutral-900"
+                      className="w-14 px-1.5 py-0.5 rounded border border-neutral-200 font-mono text-xs text-neutral-900 text-center"
                     />
-                  </div>
-                  <span className={recovery > 0 ? "text-red-600 font-semibold" : "text-neutral-600"}>
-                    {recovery > 0
-                      ? `Recover: attend next ${recovery}`
-                      : `Sem leaves left: ${projSemLeavesLeft}`}
-                  </span>
+                  </label>
                 </div>
               </div>
             );
@@ -2895,317 +2809,342 @@ function SimulatorView({ semester, stats, threshold, onUpdateTentative }) {
 }
 
 // ============================================================================
-// 12. SUBJECT DETAIL VIEW (SVG CHART, BUDGET, SYLLABUS, MARKS)
+// 12. SUBJECT DETAIL PAGE WITH SVG TREND CHART
 // ============================================================================
 function SubjectDetailView({
-  semester,
-  subjectId,
-  stats,
+  subject,
+  stat,
   threshold,
   onBack,
   onUpdateSubject,
   onOpenPyqs,
   pushToast,
 }) {
-  const subject = semester.subjects.find((s) => s.id === subjectId);
-  const st = stats.bySubject[subjectId];
-
   const [newTopic, setNewTopic] = useState("");
-  const [newMark, setNewMark] = useState({ title: "", scored: "", max: "25" });
+  const [markForm, setMarkForm] = useState({ title: "", scored: "", max: "20" });
 
-  if (!subject || !st) {
+  if (!subject || !stat) {
     return (
-      <div className="bg-white border border-neutral-200 rounded-xl p-8 text-center">
-        <p className="text-sm text-neutral-600">Subject not found.</p>
-        <button onClick={onBack} className="mt-3 text-xs font-medium underline">
-          Back to Dashboard
+      <div className="space-y-4">
+        <button
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
         </button>
+        <p className="text-sm text-neutral-500">Subject not found.</p>
       </div>
     );
   }
 
-  const toggleSyllabus = (topicId) => {
-    const next = (subject.syllabus || []).map((t) =>
-      t.id === topicId ? { ...t, done: !t.done } : t
-    );
-    onUpdateSubject(subject.id, { syllabus: next });
-  };
+  const lecturePct = stat.lectureHeld > 0 ? (stat.lecturePresent / stat.lectureHeld) * 100 : null;
+  const labPct = stat.labHeld > 0 ? (stat.labPresent / stat.labHeld) * 100 : null;
 
-  const addSyllabusTopic = (e) => {
+  const handleAddTopic = (e) => {
     e.preventDefault();
     if (!newTopic.trim()) return;
-    onUpdateSubject(subject.id, {
-      syllabus: [...(subject.syllabus || []), { id: uid("syl"), topic: newTopic.trim(), done: false }],
+    onUpdateSubject({
+      syllabus: [...(subject.syllabus || []), { id: uid("top"), title: newTopic.trim(), done: false }],
     });
     setNewTopic("");
   };
 
-  const addMarkEntry = (e) => {
+  const toggleTopic = (id) => {
+    onUpdateSubject({
+      syllabus: (subject.syllabus || []).map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
+    });
+  };
+
+  const deleteTopic = (id) => {
+    onUpdateSubject({
+      syllabus: (subject.syllabus || []).filter((t) => t.id !== id),
+    });
+  };
+
+  const handleAddMark = (e) => {
     e.preventDefault();
-    if (!newMark.title.trim() || newMark.scored === "") return;
-    onUpdateSubject(subject.id, {
+    if (!markForm.title.trim() || markForm.scored === "") return;
+    onUpdateSubject({
       marks: [
         ...(subject.marks || []),
         {
           id: uid("mk"),
-          title: newMark.title.trim(),
-          scored: Number(newMark.scored),
-          max: Math.max(1, Number(newMark.max) || 100),
+          title: markForm.title.trim(),
+          scored: Number(markForm.scored) || 0,
+          max: Math.max(1, Number(markForm.max) || 20),
         },
       ],
     });
-    setNewMark({ title: "", scored: "", max: "25" });
-    pushToast("Score added.");
+    setMarkForm({ title: "", scored: "", max: "20" });
+    pushToast("Score recorded.");
   };
 
-  const deleteMarkEntry = (markId) => {
-    onUpdateSubject(subject.id, {
-      marks: (subject.marks || []).filter((m) => m.id !== markId),
+  const deleteMark = (id) => {
+    onUpdateSubject({
+      marks: (subject.marks || []).filter((m) => m.id !== id),
     });
   };
 
-  const syllabusDone = (subject.syllabus || []).filter((t) => t.done).length;
-  const syllabusTotal = (subject.syllabus || []).length;
-
   return (
     <div className="space-y-6">
-      {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div>
           <button
             onClick={onBack}
-            className="p-2 rounded-lg bg-white border border-neutral-200 hover:bg-neutral-50"
+            className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 mb-1"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5" /> Dashboard
           </button>
-          <div>
-            <span className="text-xs font-mono text-neutral-500">
-              {subject.code} • {subject.credits} Credits
-            </span>
-            <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
-              {subject.name}
-            </h2>
-          </div>
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
+            <span className="font-mono text-neutral-500 mr-2">{subject.code}</span>
+            {subject.name}
+          </h2>
         </div>
         <button
           onClick={() => onOpenPyqs(subject.code)}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50 self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-50 self-start"
         >
-          <FileText className="w-3.5 h-3.5" /> View {subject.code} PYQs & Notes
+          <BookOpen className="w-3.5 h-3.5" /> Open {subject.code} PYQs & Notes
         </button>
       </div>
 
       {/* Tentative Total Classes & Semester Leave Budget Strip */}
-      <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-5 gap-4">
+      <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-2 md:grid-cols-5 gap-4">
         <div>
-          <p className="text-[11px] text-neutral-500">Tentative Total</p>
+          <p className="text-[11px] text-neutral-500">Current Standing</p>
+          <p
+            className={`text-xl font-semibold font-mono-num mt-0.5 ${
+              stat.held > 0 && stat.pct < threshold ? "text-red-600" : "text-neutral-900"
+            }`}
+          >
+            {stat.held > 0 ? `${stat.pct.toFixed(1)}%` : "—"}
+          </p>
+        </div>
+        <div>
+          <label className="block text-[11px] text-neutral-500">Tentative Total</label>
           <input
             type="number"
             min="1"
             max="200"
-            value={subject.tentativeTotalClasses}
+            value={subject.tentativeTotalClasses || 36}
             onChange={(e) =>
-              onUpdateSubject(subject.id, {
+              onUpdateSubject({
                 tentativeTotalClasses: Math.max(1, Number(e.target.value) || 1),
               })
             }
-            className="mt-1 w-20 px-2 py-1 rounded-md border border-neutral-200 font-mono font-semibold text-sm tabular-nums"
+            className="mt-0.5 w-20 px-2 py-1 rounded-md border border-neutral-200 font-mono text-sm font-semibold text-neutral-900"
           />
         </div>
         <div>
           <p className="text-[11px] text-neutral-500">Max Allowed Leaves</p>
-          <p className="text-lg font-mono font-semibold tabular-nums mt-1">
-            {st.maxAllowedLeaves}
+          <p className="text-xl font-semibold font-mono-num mt-0.5 text-neutral-900">
+            {stat.maxAllowedLeaves}
           </p>
         </div>
         <div>
-          <p className="text-[11px] text-neutral-500">Rem. Sem Leaves</p>
+          <p className="text-[11px] text-neutral-500">Remaining Leaves</p>
           <p
-            className={`text-lg font-mono font-semibold tabular-nums mt-1 ${
-              st.remainingSemesterLeaves < 0 ? "text-red-600" : "text-neutral-900"
+            className={`text-xl font-semibold font-mono-num mt-0.5 ${
+              stat.remainingLeaves < 0 ? "text-red-600" : "text-neutral-900"
             }`}
           >
-            {st.remainingSemesterLeaves}
+            {stat.remainingLeaves}
           </p>
         </div>
         <div>
-          <p className="text-[11px] text-neutral-500">Classes Left to Hold</p>
-          <p className="text-lg font-mono font-semibold tabular-nums mt-1">
-            {st.remainingClassesToBeHeld}
-          </p>
-        </div>
-        <div>
-          <p className="text-[11px] text-neutral-500">Min Present Needed</p>
-          <p className="text-lg font-mono font-semibold tabular-nums mt-1">
-            {st.minPresentNeeded}
+          <p className="text-[11px] text-neutral-500">Min Present / Left</p>
+          <p className="text-sm font-semibold font-mono-num mt-1.5 text-neutral-900">
+            {stat.minPresentNeeded} req · {stat.remainingToHold} left
           </p>
         </div>
       </div>
 
-      {/* SVG Cumulative Attendance Trend Line */}
-      <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* SVG Trend Chart + Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-neutral-900">
               Cumulative Attendance Trend
             </h3>
-            <p className="text-xs text-neutral-500">
-              Red markers indicate recorded cuts. Dashed line marks {threshold}% target.
-            </p>
+            <span className="text-[11px] text-neutral-500 font-mono">
+              Red dots = Cut
+            </span>
           </div>
-          <span
-            className={`text-lg font-mono font-semibold tabular-nums ${
-              st.isBelowThreshold ? "text-red-600" : "text-neutral-900"
-            }`}
-          >
-            {st.pct.toFixed(1)}%
-          </span>
+          <AttendanceTrendSvg points={stat.trendPoints} threshold={threshold} />
         </div>
-        <AttendanceTrendChart events={st.events} threshold={threshold} />
 
-        {/* Lecture vs Lab & Breakdown */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-neutral-200 text-xs font-mono tabular-nums">
-          <div className="bg-neutral-50 rounded-lg p-3 border border-neutral-200">
-            <span className="text-neutral-500 block text-[11px]">Present / Cut / Off</span>
-            <span className="font-semibold text-neutral-900 mt-0.5 block">
-              {st.present} / {st.absent} / {st.off}
-            </span>
+        <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-neutral-900">Breakdown</h3>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+              <p className="text-lg font-semibold font-mono-num text-neutral-900">{stat.present}</p>
+              <p className="text-[10px] text-neutral-500">Present</p>
+            </div>
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+              <p className="text-lg font-semibold font-mono-num text-red-600">{stat.absent}</p>
+              <p className="text-[10px] text-neutral-500">Cut</p>
+            </div>
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+              <p className="text-lg font-semibold font-mono-num text-neutral-500">
+                {stat.cancelled}
+              </p>
+              <p className="text-[10px] text-neutral-500">Off</p>
+            </div>
           </div>
-          <div className="bg-neutral-50 rounded-lg p-3 border border-neutral-200">
-            <span className="text-neutral-500 block text-[11px]">Lectures & Tutorials</span>
-            <span className="font-semibold text-neutral-900 mt-0.5 block">
-              {st.lectureHeld > 0
-                ? `${((st.lecturePresent / st.lectureHeld) * 100).toFixed(0)}% (${st.lecturePresent}/${st.lectureHeld})`
-                : "—"}
-            </span>
-          </div>
-          <div className="bg-neutral-50 rounded-lg p-3 border border-neutral-200">
-            <span className="text-neutral-500 block text-[11px]">Labs</span>
-            <span className="font-semibold text-neutral-900 mt-0.5 block">
-              {st.labHeld > 0
-                ? `${((st.labPresent / st.labHeld) * 100).toFixed(0)}% (${st.labPresent}/${st.labHeld})`
-                : "—"}
-            </span>
-          </div>
-          <div className="bg-neutral-50 rounded-lg p-3 border border-neutral-200">
-            <span className="text-neutral-500 block text-[11px]">Safe Bunks Now</span>
-            <span className="font-semibold text-neutral-900 mt-0.5 block">
-              {st.isBelowThreshold ? `Need +${st.classesNeededNow}` : st.safeBunksNow}
-            </span>
+
+          <div className="space-y-2 pt-2 border-t border-neutral-100 text-xs">
+            <div className="flex justify-between">
+              <span className="text-neutral-500">Lectures / Tutorials</span>
+              <span className="font-mono-num font-medium">
+                {lecturePct !== null
+                  ? `${lecturePct.toFixed(1)}% (${stat.lecturePresent}/${stat.lectureHeld})`
+                  : "—"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-neutral-500">Labs</span>
+              <span className="font-mono-num font-medium">
+                {labPct !== null
+                  ? `${labPct.toFixed(1)}% (${stat.labPresent}/${stat.labHeld})`
+                  : "—"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-neutral-500">Safe Bunks Now</span>
+              <span className="font-mono-num font-medium">{stat.safeBunksNow}</span>
+            </div>
           </div>
         </div>
-      </section>
+      </div>
 
       {/* Syllabus Checklist + Internal Marks */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Syllabus */}
-        <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3.5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-neutral-900">Syllabus Progress</h3>
             <span className="text-xs font-mono text-neutral-500">
-              {syllabusDone}/{syllabusTotal} done
+              {(subject.syllabus || []).filter((t) => t.done).length}/
+              {(subject.syllabus || []).length}
             </span>
           </div>
-          <div className="space-y-2">
-            {(subject.syllabus || []).map((t) => (
-              <label
-                key={t.id}
-                className="flex items-start gap-2.5 p-2 rounded-lg hover:bg-neutral-50 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={t.done}
-                  onChange={() => toggleSyllabus(t.id)}
-                  className="mt-0.5 accent-neutral-900"
-                />
-                <span
-                  className={`text-xs ${
-                    t.done ? "line-through text-neutral-400" : "text-neutral-800"
-                  }`}
-                >
-                  {t.topic}
-                </span>
-              </label>
-            ))}
-          </div>
-          <form onSubmit={addSyllabusTopic} className="flex gap-2 pt-2 border-t border-neutral-200">
+
+          <form onSubmit={handleAddTopic} className="flex gap-2">
             <input
               type="text"
               value={newTopic}
               onChange={(e) => setNewTopic(e.target.value)}
-              placeholder="Add custom syllabus topic..."
-              className="flex-1 px-3 py-1.5 rounded-lg border border-neutral-200 text-xs"
+              placeholder="Add unit or topic..."
+              className="flex-1 px-3 py-2 rounded-lg border border-neutral-200 text-xs"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+              className="px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
             >
               Add
             </button>
           </form>
-        </section>
 
-        {/* Internal & Exam Marks Tracker */}
-        <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3.5">
-          <h3 className="text-sm font-semibold text-neutral-900">Internal & Exam Marks</h3>
-          <div className="divide-y divide-neutral-200">
-            {(subject.marks || []).map((m) => (
-              <div key={m.id} className="py-2.5 flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-neutral-800">{m.title}</span>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-mono font-semibold tabular-nums text-neutral-900">
-                    {m.scored} / {m.max} ({((m.scored / m.max) * 100).toFixed(0)}%)
-                  </span>
+          <div className="space-y-1.5">
+            {(subject.syllabus || []).length === 0 ? (
+              <p className="text-xs text-neutral-400 py-3">No syllabus topics added yet.</p>
+            ) : (
+              subject.syllabus.map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-neutral-100 hover:bg-neutral-50"
+                >
                   <button
-                    onClick={() => deleteMarkEntry(m.id)}
-                    className="text-neutral-400 hover:text-red-600"
+                    onClick={() => toggleTopic(t.id)}
+                    className="flex items-center gap-2.5 text-left min-w-0 flex-1"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <span
+                      className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                        t.done
+                          ? "bg-neutral-900 border-neutral-900 text-white"
+                          : "border-neutral-300 bg-white"
+                      }`}
+                    >
+                      {t.done && <Check className="w-3 h-3" />}
+                    </span>
+                    <span
+                      className={`text-xs truncate ${
+                        t.done ? "line-through text-neutral-400" : "text-neutral-800"
+                      }`}
+                    >
+                      {t.title}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => deleteTopic(t.id)}
+                    className="text-neutral-400 hover:text-red-600 p-1"
+                  >
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              </div>
-            ))}
-            {(subject.marks || []).length === 0 && (
-              <p className="py-4 text-xs text-neutral-500 text-center">No marks logged yet.</p>
+              ))
             )}
           </div>
-          <form
-            onSubmit={addMarkEntry}
-            className="grid grid-cols-12 gap-2 pt-2 border-t border-neutral-200"
-          >
+        </section>
+
+        <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-neutral-900">Internal & Exam Marks</h3>
+
+          <form onSubmit={handleAddMark} className="grid grid-cols-12 gap-2">
             <input
               type="text"
-              value={newMark.title}
-              onChange={(e) => setNewMark({ ...newMark, title: e.target.value })}
-              placeholder="Assessment title"
-              className="col-span-6 px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs"
-              required
+              value={markForm.title}
+              onChange={(e) => setMarkForm({ ...markForm, title: e.target.value })}
+              placeholder="Quiz 1 / Midsem"
+              className="col-span-6 px-3 py-2 rounded-lg border border-neutral-200 text-xs"
             />
             <input
               type="number"
               step="0.5"
-              value={newMark.scored}
-              onChange={(e) => setNewMark({ ...newMark, scored: e.target.value })}
+              value={markForm.scored}
+              onChange={(e) => setMarkForm({ ...markForm, scored: e.target.value })}
               placeholder="Score"
-              className="col-span-2 px-2 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
-              required
+              className="col-span-2 px-2 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
             />
             <input
               type="number"
-              step="0.5"
-              value={newMark.max}
-              onChange={(e) => setNewMark({ ...newMark, max: e.target.value })}
+              value={markForm.max}
+              onChange={(e) => setMarkForm({ ...markForm, max: e.target.value })}
               placeholder="Max"
-              className="col-span-2 px-2 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
-              required
+              className="col-span-2 px-2 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
             />
             <button
               type="submit"
-              className="col-span-2 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+              className="col-span-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
             >
               Add
             </button>
           </form>
+
+          <div className="space-y-2">
+            {(subject.marks || []).length === 0 ? (
+              <p className="text-xs text-neutral-400 py-3">No internal marks recorded yet.</p>
+            ) : (
+              subject.marks.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between px-3 py-2 rounded-lg border border-neutral-100"
+                >
+                  <span className="text-xs font-medium text-neutral-800">{m.title}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-mono-num font-semibold text-neutral-900">
+                      {m.scored} / {m.max}
+                    </span>
+                    <button
+                      onClick={() => deleteMark(m.id)}
+                      className="text-neutral-400 hover:text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </section>
       </div>
     </div>
@@ -3213,147 +3152,114 @@ function SubjectDetailView({
 }
 
 // ============================================================================
-// 13. ACADEMICS VIEW (EXAMS, ASSIGNMENTS, SGPA/CGPA)
+// 13. ACADEMICS VIEW (EXAMS, ASSIGNMENTS & SGPA/CGPA)
 // ============================================================================
-function AcademicsView({ semester, profile, onUpdateSemester, onUpdateProfile, pushToast }) {
+function AcademicsView({
+  workspace,
+  semester,
+  onUpdateWorkspace,
+  onUpdateSemester,
+  pushToast,
+}) {
   const today = formatDateKey(new Date());
-  const [newExam, setNewExam] = useState({
+  const [examForm, setExamForm] = useState({
     title: "",
-    subjectCode: semester.subjects[0]?.code || "CS301",
-    date: addDays(today, 7),
-    type: "Mid-Sem",
+    subjectCode: semester.subjects[0]?.code || "",
+    date: addDays(today, 14),
   });
-
-  const [newTask, setNewTask] = useState({
+  const [taskForm, setTaskForm] = useState({
     title: "",
-    subjectCode: semester.subjects[0]?.code || "CS301",
+    subjectCode: semester.subjects[0]?.code || "",
     dueDate: addDays(today, 3),
     priority: "High",
   });
 
-  // SGPA & CGPA Calculation (10-point credit-weighted engineering scale)
-  const gpaStats = useMemo(() => {
-    let semCredits = 0;
-    let semWeighted = 0;
-    semester.subjects.forEach((s) => {
-      const cr = Number(s.credits) || 0;
-      const gp = GRADE_POINTS[s.targetGrade] ?? 8;
-      semCredits += cr;
-      semWeighted += cr * gp;
-    });
-    const sgpa = semCredits > 0 ? semWeighted / semCredits : 0;
-    const priorCr = Math.max(0, Number(profile.priorCredits) || 0);
-    const priorCgpa = Math.max(0, Math.min(10, Number(profile.priorCgpa) || 0));
-    const totalCr = priorCr + semCredits;
-    const cgpa = totalCr > 0 ? (priorCr * priorCgpa + semWeighted) / totalCr : sgpa;
-    return { semCredits, sgpa, cgpa, totalCr };
-  }, [semester.subjects, profile.priorCredits, profile.priorCgpa]);
-
-  const addExam = (e) => {
+  const handleAddExam = (e) => {
     e.preventDefault();
-    if (!newExam.title.trim()) return;
+    if (!examForm.title.trim()) return;
     onUpdateSemester((sem) => ({
       ...sem,
-      exams: [...sem.exams, { id: uid("ex"), ...newExam }],
+      exams: [
+        ...(sem.exams || []),
+        {
+          id: uid("ex"),
+          title: examForm.title.trim(),
+          subjectCode: examForm.subjectCode.trim().toUpperCase() || "GEN",
+          date: examForm.date,
+        },
+      ],
     }));
-    setNewExam({ ...newExam, title: "" });
-    pushToast("Exam countdown added.");
+    setExamForm({ ...examForm, title: "" });
+    pushToast("Exam added.");
   };
 
-  const addTask = (e) => {
+  const handleAddTask = (e) => {
     e.preventDefault();
-    if (!newTask.title.trim()) return;
+    if (!taskForm.title.trim()) return;
     onUpdateSemester((sem) => ({
       ...sem,
-      tasks: [...sem.tasks, { id: uid("tsk"), ...newTask, done: false }],
+      tasks: [
+        ...(sem.tasks || []),
+        {
+          id: uid("tsk"),
+          title: taskForm.title.trim(),
+          subjectCode: taskForm.subjectCode.trim().toUpperCase() || "GEN",
+          dueDate: taskForm.dueDate,
+          priority: taskForm.priority,
+          completed: false,
+        },
+      ],
     }));
-    setNewTask({ ...newTask, title: "" });
-    pushToast("Assignment added.");
+    setTaskForm({ ...taskForm, title: "" });
+    pushToast("Task added.");
   };
+
+  // SGPA / CGPA calculation
+  const semCredits = semester.subjects.reduce((acc, s) => acc + (Number(s.credits) || 0), 0);
+  const semWeighted = semester.subjects.reduce(
+    (acc, s) => acc + (Number(s.credits) || 0) * (GRADE_POINTS[s.targetGrade || "A"] ?? 8),
+    0
+  );
+  const sgpa = semCredits > 0 ? semWeighted / semCredits : 0;
+
+  const priorCredits = Number(workspace.profile.priorCredits) || 0;
+  const priorCgpa = Number(workspace.profile.priorCgpa) || 0;
+  const totalCredits = priorCredits + semCredits;
+  const cgpa =
+    totalCredits > 0 ? (priorCredits * priorCgpa + semWeighted) / totalCredits : 0;
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
-          Exams, Assignments & GPA
-        </h2>
+        <h2 className="text-xl font-semibold tracking-tight text-neutral-900">Academics</h2>
         <p className="text-xs text-neutral-500 mt-0.5">
-          Track exam countdowns, priority tasks, and projected SGPA / CGPA.
+          Track exam countdowns, priority assignments, and credit-weighted SGPA/CGPA.
         </p>
       </div>
 
-      {/* Exam Countdown Cards */}
-      <section className="space-y-3">
+      {/* Exam Countdowns */}
+      <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
         <h3 className="text-sm font-semibold text-neutral-900">Exam Countdowns</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {[...semester.exams]
-            .sort((a, b) => a.date.localeCompare(b.date))
-            .map((ex) => {
-              const diff = daysBetween(today, ex.date);
-              return (
-                <div
-                  key={ex.id}
-                  className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">
-                      {ex.subjectCode}
-                    </span>
-                    <button
-                      onClick={() =>
-                        onUpdateSemester((sem) => ({
-                          ...sem,
-                          exams: sem.exams.filter((x) => x.id !== ex.id),
-                        }))
-                      }
-                      className="text-neutral-400 hover:text-red-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div>
-                    <p className="text-xl font-mono font-semibold tabular-nums text-neutral-900">
-                      {diff >= 0 ? `T-${diff}d` : `Done`}
-                    </p>
-                    <p className="text-xs font-medium text-neutral-800 mt-1 line-clamp-2">
-                      {ex.title}
-                    </p>
-                    <p className="text-[11px] font-mono text-neutral-500 mt-0.5">{ex.date}</p>
-                  </div>
-                </div>
-              );
-            })}
-        </div>
-
-        <form
-          onSubmit={addExam}
-          className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
-        >
+        <form onSubmit={handleAddExam} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
           <input
             type="text"
-            value={newExam.title}
-            onChange={(e) => setNewExam({ ...newExam, title: e.target.value })}
-            placeholder="Exam title (e.g., OS End-Sem)"
+            value={examForm.title}
+            onChange={(e) => setExamForm({ ...examForm, title: e.target.value })}
+            placeholder="Exam name (e.g., Midsem Exam)"
             className="sm:col-span-5 px-3 py-2 rounded-lg border border-neutral-200 text-xs"
-            required
           />
-          <select
-            value={newExam.subjectCode}
-            onChange={(e) => setNewExam({ ...newExam, subjectCode: e.target.value })}
-            className="sm:col-span-3 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white font-mono"
-          >
-            {semester.subjects.map((s) => (
-              <option key={s.id} value={s.code}>
-                {s.code}
-              </option>
-            ))}
-          </select>
+          <input
+            type="text"
+            value={examForm.subjectCode}
+            onChange={(e) => setExamForm({ ...examForm, subjectCode: e.target.value })}
+            placeholder="Subject Code"
+            className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
           <input
             type="date"
-            value={newExam.date}
-            onChange={(e) => setNewExam({ ...newExam, date: e.target.value })}
-            className="sm:col-span-2 px-2.5 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
-            required
+            value={examForm.date}
+            onChange={(e) => setExamForm({ ...examForm, date: e.target.value })}
+            className="sm:col-span-3 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
           />
           <button
             type="submit"
@@ -3362,157 +3268,194 @@ function AcademicsView({ semester, profile, onUpdateSemester, onUpdateProfile, p
             Add Exam
           </button>
         </form>
+
+        {(semester.exams || []).length === 0 ? (
+          <p className="text-xs text-neutral-400">No upcoming exams added yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[...semester.exams]
+              .sort((a, b) => a.date.localeCompare(b.date))
+              .map((ex) => {
+                const diff = daysBetween(today, ex.date);
+                return (
+                  <div
+                    key={ex.id}
+                    className="p-3.5 rounded-lg border border-neutral-200 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-[10px] text-neutral-500">
+                        {ex.subjectCode} · {formatShortDate(ex.date)}
+                      </span>
+                      <p className="text-xs font-semibold text-neutral-900 truncate">{ex.title}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-2 py-1 rounded bg-neutral-100 font-mono-num text-xs font-semibold text-neutral-900">
+                        {diff >= 0 ? `T-${diff}d` : "Done"}
+                      </span>
+                      <button
+                        onClick={() =>
+                          onUpdateSemester((sem) => ({
+                            ...sem,
+                            exams: sem.exams.filter((e) => e.id !== ex.id),
+                          }))
+                        }
+                        className="text-neutral-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        )}
       </section>
 
-      {/* Priority-Tagged Assignment Tracker */}
-      <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-neutral-900">Assignments & Tasks</h3>
-          <span className="text-xs font-mono text-neutral-500">
-            {semester.tasks.filter((t) => !t.done).length} pending
-          </span>
-        </div>
+      {/* Priority Assignment Tracker */}
+      <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+        <h3 className="text-sm font-semibold text-neutral-900">Assignments & Tasks</h3>
+        <form onSubmit={handleAddTask} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <input
+            type="text"
+            value={taskForm.title}
+            onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
+            placeholder="Assignment title..."
+            className="sm:col-span-4 px-3 py-2 rounded-lg border border-neutral-200 text-xs"
+          />
+          <input
+            type="text"
+            value={taskForm.subjectCode}
+            onChange={(e) => setTaskForm({ ...taskForm, subjectCode: e.target.value })}
+            placeholder="Code"
+            className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
+          <input
+            type="date"
+            value={taskForm.dueDate}
+            onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
+            className="sm:col-span-2 px-2.5 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
+          <select
+            value={taskForm.priority}
+            onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}
+            className="sm:col-span-2 px-2.5 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+          >
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+          </select>
+          <button
+            type="submit"
+            className="sm:col-span-2 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+          >
+            Add Task
+          </button>
+        </form>
 
-        <div className="divide-y divide-neutral-200">
-          {semester.tasks.map((t) => (
-            <div key={t.id} className="px-5 py-3 flex items-center justify-between gap-3">
-              <label className="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
-                <input
-                  type="checkbox"
-                  checked={t.done}
-                  onChange={() =>
-                    onUpdateSemester((sem) => ({
-                      ...sem,
-                      tasks: sem.tasks.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)),
-                    }))
-                  }
-                  className="accent-neutral-900"
-                />
-                <div className="min-w-0">
-                  <p
-                    className={`text-xs font-medium truncate ${
-                      t.done ? "line-through text-neutral-400" : "text-neutral-900"
-                    }`}
-                  >
-                    {t.title}
-                  </p>
-                  <p className="text-[11px] font-mono text-neutral-500">
-                    {t.subjectCode} • Due {t.dueDate}
-                  </p>
-                </div>
-              </label>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                    t.priority === "High"
-                      ? "bg-red-50 text-red-700 border-red-200"
-                      : t.priority === "Medium"
-                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                      : "bg-neutral-50 text-neutral-600 border-neutral-200"
-                  }`}
-                >
-                  {t.priority}
-                </span>
+        {(semester.tasks || []).length === 0 ? (
+          <p className="text-xs text-neutral-400">No assignments or tasks added yet.</p>
+        ) : (
+          <div className="divide-y divide-neutral-100">
+            {semester.tasks.map((t) => (
+              <div key={t.id} className="py-2.5 flex items-center justify-between gap-3">
                 <button
                   onClick={() =>
                     onUpdateSemester((sem) => ({
                       ...sem,
-                      tasks: sem.tasks.filter((x) => x.id !== t.id),
+                      tasks: sem.tasks.map((x) =>
+                        x.id === t.id ? { ...x, completed: !x.completed } : x
+                      ),
                     }))
                   }
-                  className="text-neutral-400 hover:text-red-600"
+                  className="flex items-center gap-2.5 text-left min-w-0 flex-1"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <span
+                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                      t.completed
+                        ? "bg-neutral-900 border-neutral-900 text-white"
+                        : "border-neutral-300"
+                    }`}
+                  >
+                    {t.completed && <Check className="w-3 h-3" />}
+                  </span>
+                  <div className="min-w-0">
+                    <p
+                      className={`text-xs font-medium truncate ${
+                        t.completed ? "line-through text-neutral-400" : "text-neutral-900"
+                      }`}
+                    >
+                      {t.title}
+                    </p>
+                    <p className="text-[10px] font-mono text-neutral-500">
+                      {t.subjectCode} · Due {formatShortDate(t.dueDate)}
+                    </p>
+                  </div>
                 </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                      t.priority === "High"
+                        ? "border-red-200 bg-red-50 text-red-700"
+                        : t.priority === "Medium"
+                        ? "border-neutral-300 bg-neutral-100 text-neutral-800"
+                        : "border-neutral-200 text-neutral-500"
+                    }`}
+                  >
+                    {t.priority}
+                  </span>
+                  <button
+                    onClick={() =>
+                      onUpdateSemester((sem) => ({
+                        ...sem,
+                        tasks: sem.tasks.filter((x) => x.id !== t.id),
+                      }))
+                    }
+                    className="text-neutral-400 hover:text-red-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-
-        <form
-          onSubmit={addTask}
-          className="p-4 bg-neutral-50 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-12 gap-2"
-        >
-          <input
-            type="text"
-            value={newTask.title}
-            onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
-            placeholder="New assignment or lab submission..."
-            className="sm:col-span-5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs"
-            required
-          />
-          <select
-            value={newTask.subjectCode}
-            onChange={(e) => setNewTask({ ...newTask, subjectCode: e.target.value })}
-            className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
-          >
-            {semester.subjects.map((s) => (
-              <option key={s.id} value={s.code}>
-                {s.code}
-              </option>
             ))}
-          </select>
-          <select
-            value={newTask.priority}
-            onChange={(e) => setNewTask({ ...newTask, priority: e.target.value })}
-            className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs"
-          >
-            <option>High</option>
-            <option>Medium</option>
-            <option>Low</option>
-          </select>
-          <input
-            type="date"
-            value={newTask.dueDate}
-            onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })}
-            className="sm:col-span-2 px-2 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
-          />
-          <button
-            type="submit"
-            className="sm:col-span-1 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
-          >
-            Add
-          </button>
-        </form>
+          </div>
+        )}
       </section>
 
-      {/* SGPA & CGPA Calculator */}
+      {/* SGPA / CGPA Calculator */}
       <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-neutral-900">SGPA & CGPA Calculator</h3>
-            <p className="text-xs text-neutral-500">
-              10-point credit-weighted engineering grading scale (O = 10 to F = 0).
-            </p>
+            <p className="text-xs text-neutral-500">10-point credit-weighted engineering scale (O–F).</p>
           </div>
-          <div className="flex items-center gap-4">
-            <div className="px-3.5 py-2 rounded-lg bg-neutral-50 border border-neutral-200 text-right">
-              <span className="text-[10px] font-mono uppercase text-neutral-500 block">
-                Est. SGPA
-              </span>
-              <span className="text-lg font-mono font-semibold tabular-nums text-neutral-900">
-                {gpaStats.sgpa.toFixed(2)}
-              </span>
+          <div className="flex items-center gap-4 font-mono-num">
+            <div>
+              <p className="text-[10px] text-neutral-500 uppercase">Projected SGPA</p>
+              <p className="text-xl font-semibold text-neutral-900">{sgpa.toFixed(2)}</p>
             </div>
-            <div className="px-3.5 py-2 rounded-lg bg-neutral-900 text-white text-right">
-              <span className="text-[10px] font-mono uppercase text-neutral-400 block">
-                Projected CGPA
-              </span>
-              <span className="text-lg font-mono font-semibold tabular-nums">
-                {gpaStats.cgpa.toFixed(2)}
-              </span>
+            <div className="h-8 w-px bg-neutral-200" />
+            <div>
+              <p className="text-[10px] text-neutral-500 uppercase">Projected CGPA</p>
+              <p className="text-xl font-semibold text-neutral-900">{cgpa.toFixed(2)}</p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+        <div className="grid grid-cols-2 gap-3 max-w-md">
           <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Prior Completed Credits</label>
+            <label className="block text-[11px] text-neutral-500 mb-1">
+              Prior Completed Credits
+            </label>
             <input
               type="number"
               min="0"
-              value={profile.priorCredits}
-              onChange={(e) => onUpdateProfile({ priorCredits: Number(e.target.value) || 0 })}
+              value={workspace.profile.priorCredits}
+              onChange={(e) =>
+                onUpdateWorkspace((prev) => ({
+                  ...prev,
+                  profile: { ...prev.profile, priorCredits: Math.max(0, Number(e.target.value) || 0) },
+                }))
+              }
               className="w-full px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
             />
           </div>
@@ -3523,55 +3466,58 @@ function AcademicsView({ semester, profile, onUpdateSemester, onUpdateProfile, p
               step="0.01"
               min="0"
               max="10"
-              value={profile.priorCgpa}
-              onChange={(e) => onUpdateProfile({ priorCgpa: Number(e.target.value) || 0 })}
+              value={workspace.profile.priorCgpa}
+              onChange={(e) =>
+                onUpdateWorkspace((prev) => ({
+                  ...prev,
+                  profile: {
+                    ...prev.profile,
+                    priorCgpa: Math.min(10, Math.max(0, Number(e.target.value) || 0)),
+                  },
+                }))
+              }
               className="w-full px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-neutral-200 text-[11px] font-mono uppercase text-neutral-500">
-                <th className="py-2 pr-3">Subject</th>
-                <th className="py-2 px-3 text-right">Credits</th>
-                <th className="py-2 pl-3 text-right">Expected Grade</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {semester.subjects.map((sub) => (
-                <tr key={sub.id}>
-                  <td className="py-2.5 pr-3 font-medium text-neutral-900">
+        {semester.subjects.length === 0 ? (
+          <p className="text-xs text-neutral-400">
+            Add subjects in your semester to calculate your credit-weighted SGPA.
+          </p>
+        ) : (
+          <div className="divide-y divide-neutral-100">
+            {semester.subjects.map((sub) => (
+              <div key={sub.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-neutral-900 truncate">
                     <span className="font-mono text-neutral-500 mr-1.5">{sub.code}</span>
                     {sub.name}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">{sub.credits}</td>
-                  <td className="py-2.5 pl-3 text-right">
-                    <select
-                      value={sub.targetGrade || "A"}
-                      onChange={(e) =>
-                        onUpdateSemester((sem) => ({
-                          ...sem,
-                          subjects: sem.subjects.map((s) =>
-                            s.id === sub.id ? { ...s, targetGrade: e.target.value } : s
-                          ),
-                        }))
-                      }
-                      className="px-2 py-1 rounded border border-neutral-200 font-mono text-xs bg-white"
-                    >
-                      {Object.entries(GRADE_POINTS).map(([g, pts]) => (
-                        <option key={g} value={g}>
-                          {g} ({pts})
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </p>
+                  <p className="text-[10px] font-mono text-neutral-500">{sub.credits} credits</p>
+                </div>
+                <select
+                  value={sub.targetGrade || "A"}
+                  onChange={(e) =>
+                    onUpdateSemester((sem) => ({
+                      ...sem,
+                      subjects: sem.subjects.map((s) =>
+                        s.id === sub.id ? { ...s, targetGrade: e.target.value } : s
+                      ),
+                    }))
+                  }
+                  className="px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono bg-white"
+                >
+                  {Object.entries(GRADE_POINTS).map(([g, pts]) => (
+                    <option key={g} value={g}>
+                      {g} ({pts})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -3580,169 +3526,173 @@ function AcademicsView({ semester, profile, onUpdateSemester, onUpdateProfile, p
 // ============================================================================
 // 14. PYQS & NOTES REPOSITORY VIEW
 // ============================================================================
-function PyqsView({ resources, subjects, sponsor, initialSubject, onPreview, onOpenAdmin }) {
-  const [query, setQuery] = useState("");
+function PyqsView({
+  resources,
+  subjects,
+  sponsor,
+  initialSubjectFilter,
+  onOpenPreview,
+  onOpenAdmin,
+}) {
+  const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
-  const [subjectFilter, setSubjectFilter] = useState(initialSubject || "All");
+  const [subjectFilter, setSubjectFilter] = useState(initialSubjectFilter || "All");
   const [semesterFilter, setSemesterFilter] = useState("All");
 
   useEffect(() => {
-    if (initialSubject) setSubjectFilter(initialSubject);
-  }, [initialSubject]);
+    if (initialSubjectFilter) setSubjectFilter(initialSubjectFilter);
+  }, [initialSubjectFilter]);
 
-  const semestersList = useMemo(() => {
-    const s = new Set(resources.map((r) => r.semester).filter(Boolean));
-    return ["All", ...Array.from(s)];
-  }, [resources]);
-
-  const subjectCodes = useMemo(() => {
-    const s = new Set([
-      ...subjects.map((x) => x.code),
-      ...resources.map((r) => r.subject).filter(Boolean),
-    ]);
-    return ["All", ...Array.from(s)];
+  const subjectOptions = useMemo(() => {
+    const set = new Set(subjects.map((s) => s.code));
+    resources.forEach((r) => r.subject && set.add(r.subject));
+    return ["All", ...Array.from(set)];
   }, [subjects, resources]);
 
-  const filtered = useMemo(() => {
-    return resources.filter((r) => {
-      if (category !== "All" && r.category !== category) return false;
-      if (subjectFilter !== "All" && r.subject !== subjectFilter) return false;
-      if (semesterFilter !== "All" && r.semester !== semesterFilter) return false;
-      if (query.trim()) {
-        const q = query.toLowerCase();
-        const hay = `${r.title} ${r.subject} ${r.category} ${r.notes || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [resources, category, subjectFilter, semesterFilter, query]);
+  const semesterOptions = useMemo(() => {
+    const set = new Set(resources.map((r) => r.semester).filter(Boolean));
+    return ["All", ...Array.from(set)];
+  }, [resources]);
+
+  const filtered = resources.filter((r) => {
+    const q = search.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      (r.title || "").toLowerCase().includes(q) ||
+      (r.subject || "").toLowerCase().includes(q) ||
+      (r.notes || "").toLowerCase().includes(q);
+    const matchCat = category === "All" || r.category === category;
+    const matchSub = subjectFilter === "All" || r.subject === subjectFilter;
+    const matchSem = semesterFilter === "All" || r.semester === semesterFilter;
+    return matchSearch && matchCat && matchSub && matchSem;
+  });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-neutral-900">PYQs & Notes</h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Searchable engineering archive — past papers, lecture notes, manuals, and formulas.
+            Search past papers, lecture notes, lab manuals, and formula sheets.
           </p>
         </div>
         <button
           onClick={onOpenAdmin}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50 self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-50 self-start"
         >
-          <Shield className="w-3.5 h-3.5" /> Manage in Admin
+          <Shield className="w-3.5 h-3.5" /> Admin Upload
         </button>
       </div>
 
-      {sponsor && <SponsorCard sponsor={sponsor} />}
+      <SponsorCard sponsor={sponsor} />
 
       {/* Search & Filters */}
-      <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+        <div className="sm:col-span-5 relative">
+          <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by title, subject code, or topic..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-neutral-200 text-xs"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by title, subject, or notes..."
+            className="w-full pl-8 pr-3 py-2 rounded-lg border border-neutral-200 text-xs"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-1">
-            {["All", ...RESOURCE_CATEGORIES].map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setCategory(cat)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium border ${
-                  category === cat
-                    ? "bg-neutral-900 text-white border-neutral-900"
-                    : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-          <select
-            value={subjectFilter}
-            onChange={(e) => setSubjectFilter(e.target.value)}
-            className="px-2.5 py-1 rounded-md border border-neutral-200 text-xs font-mono bg-white"
-          >
-            {subjectCodes.map((c) => (
-              <option key={c} value={c}>
-                {c === "All" ? "All Subjects" : c}
-              </option>
-            ))}
-          </select>
-          <select
-            value={semesterFilter}
-            onChange={(e) => setSemesterFilter(e.target.value)}
-            className="px-2.5 py-1 rounded-md border border-neutral-200 text-xs bg-white"
-          >
-            {semestersList.map((s) => (
-              <option key={s} value={s}>
-                {s === "All" ? "All Semesters" : s}
-              </option>
-            ))}
-          </select>
-        </div>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="sm:col-span-3 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+        >
+          <option value="All">All Categories</option>
+          {RESOURCE_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <select
+          value={subjectFilter}
+          onChange={(e) => setSubjectFilter(e.target.value)}
+          className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+        >
+          {subjectOptions.map((s) => (
+            <option key={s} value={s}>
+              {s === "All" ? "All Subjects" : s}
+            </option>
+          ))}
+        </select>
+        <select
+          value={semesterFilter}
+          onChange={(e) => setSemesterFilter(e.target.value)}
+          className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
+        >
+          {semesterOptions.map((s) => (
+            <option key={s} value={s}>
+              {s === "All" ? "All Sems" : s}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Resource Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {filtered.map((res) => (
-          <div
-            key={res.id}
-            className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-3"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 border border-neutral-200">
-                  {res.category}
-                </span>
-                <span className="text-[11px] font-mono text-neutral-500">
-                  {res.subject} • {res.semester}
-                </span>
-              </div>
-              <h3 className="text-sm font-semibold text-neutral-900 mt-2">{res.title}</h3>
-              {res.notes && (
-                <p className="text-xs text-neutral-600 mt-1 line-clamp-2 whitespace-pre-line">
-                  {res.notes}
-                </p>
-              )}
-            </div>
-            <div className="pt-3 border-t border-neutral-200 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono text-neutral-500 truncate">
-                {res.file_name || "Text Note"} • {formatBytes(res.file_size)}
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => onPreview(res)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
-                >
-                  <Eye className="w-3.5 h-3.5" /> Preview
-                </button>
-                {res.file_url && (
-                  <a
-                    href={res.file_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" /> Open
-                  </a>
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-10 text-center space-y-2">
+          <FileText className="w-6 h-6 text-neutral-400 mx-auto" />
+          <p className="text-sm font-semibold text-neutral-900">No resources available yet</p>
+          <p className="text-xs text-neutral-500">
+            Upload PYQ PDFs, lecture notes, or formula sheets from the Admin Backend.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {filtered.map((res) => (
+            <div
+              key={res.id}
+              className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-[10px] font-mono text-neutral-700">
+                    {res.category}
+                  </span>
+                  <span className="text-[11px] font-mono text-neutral-500">
+                    {res.subject} · {res.semester}
+                  </span>
+                </div>
+                <h4 className="text-sm font-semibold text-neutral-900">{res.title}</h4>
+                {res.notes && (
+                  <p className="text-xs text-neutral-500 line-clamp-2">{res.notes}</p>
                 )}
               </div>
+
+              <div className="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-mono text-neutral-400 truncate">
+                  {res.file_name ? `${res.file_name} (${formatBytes(res.file_size)})` : "Text Note"}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => onOpenPreview(res)}
+                    className="px-2.5 py-1.5 rounded-md border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+                  >
+                    Preview
+                  </button>
+                  {res.file_url && (
+                    <a
+                      href={res.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-md bg-neutral-900 text-white hover:bg-neutral-800"
+                      title="Open / Download"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
-        {filtered.length === 0 && (
-          <div className="md:col-span-2 bg-white border border-neutral-200 rounded-xl p-10 text-center text-xs text-neutral-500">
-            No PYQs or notes found matching your filters.
-          </div>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -3755,6 +3705,7 @@ function ProfileView({
   activeSemester,
   stats,
   authSession,
+  siteSettings,
   sb,
   onUpdateWorkspace,
   onUpdateSemester,
@@ -3764,21 +3715,20 @@ function ProfileView({
   pushToast,
 }) {
   const [newSemName, setNewSemName] = useState("");
-  const [newSub, setNewSub] = useState({
+  const [subForm, setSubForm] = useState({
     code: "",
     name: "",
     credits: "3",
     tentativeTotalClasses: "36",
   });
-  const fileInputRef = useRef(null);
+  const importInputRef = useRef(null);
 
-  const createSemester = (e) => {
+  const handleAddSemester = (e) => {
     e.preventDefault();
     if (!newSemName.trim()) return;
     const today = formatDateKey(new Date());
-    const id = uid("sem");
-    const created = {
-      id,
+    const newSem = {
+      id: uid("sem"),
       name: newSemName.trim(),
       startDate: today,
       endDate: addDays(today, 110),
@@ -3790,110 +3740,94 @@ function ProfileView({
     };
     onUpdateWorkspace((prev) => ({
       ...prev,
-      activeSemesterId: id,
-      semesters: [...prev.semesters, created],
+      activeSemesterId: newSem.id,
+      semesters: [...prev.semesters, newSem],
     }));
     setNewSemName("");
-    pushToast(`Created and switched to ${created.name}.`);
+    pushToast(`Switched to ${newSem.name}.`);
   };
 
-  const addSubject = (e) => {
+  const handleAddSubject = (e) => {
     e.preventDefault();
-    if (!newSub.code.trim() || !newSub.name.trim()) return;
+    if (!subForm.code.trim() || !subForm.name.trim()) return;
     onUpdateSemester((sem) => ({
       ...sem,
       subjects: [
         ...sem.subjects,
         {
           id: uid("sub"),
-          code: newSub.code.trim().toUpperCase(),
-          name: newSub.name.trim(),
-          credits: Math.max(1, Number(newSub.credits) || 3),
-          tentativeTotalClasses: Math.max(1, Number(newSub.tentativeTotalClasses) || 36),
+          code: subForm.code.trim().toUpperCase(),
+          name: subForm.name.trim(),
+          credits: Math.max(1, Number(subForm.credits) || 3),
+          tentativeTotalClasses: Math.max(1, Number(subForm.tentativeTotalClasses) || 36),
           targetGrade: "A",
           syllabus: [],
           marks: [],
         },
       ],
     }));
-    setNewSub({ code: "", name: "", credits: "3", tentativeTotalClasses: "36" });
+    setSubForm({ code: "", name: "", credits: "3", tentativeTotalClasses: "36" });
     pushToast("Subject added.");
   };
 
-  const removeSubject = (sub) => {
-    onRequestConfirm({
-      title: `Remove ${sub.code}?`,
-      message: "This removes the subject and its timetable slots from this semester.",
-      confirmLabel: "Remove",
-      onConfirm: () => {
-        onUpdateSemester((sem) => ({
-          ...sem,
-          subjects: sem.subjects.filter((s) => s.id !== sub.id),
-          timetable: sem.timetable.filter((t) => t.subjectId !== sub.id),
-        }));
-        pushToast(`Removed ${sub.code}.`);
-      },
-    });
-  };
-
-  const exportJson = () => {
+  const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bitmate-backup-${formatDateKey(new Date())}.json`;
+    a.download = `bitmate_backup_${formatDateKey(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast("JSON backup downloaded.");
   };
 
-  const importJson = (e) => {
+  const handleImportJson = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (!parsed || !Array.isArray(parsed.semesters) || parsed.semesters.length === 0) {
-          throw new Error("Invalid workspace JSON.");
+        if (!parsed || !Array.isArray(parsed.semesters)) {
+          throw new Error("Invalid backup file.");
         }
         onUpdateWorkspace(parsed);
-        pushToast("Workspace backup imported.");
-      } catch (err) {
-        pushToast(err.message || "Failed to import JSON.", "error");
+        pushToast("Workspace imported successfully.");
+      } catch {
+        pushToast("Could not import JSON file.", "error");
       }
     };
     reader.readAsText(file);
     e.target.value = "";
   };
 
-  const downloadCsvReport = () => {
+  const handleExportCsv = () => {
     const rows = [
-      ["Code", "Subject", "Present", "Absent", "Off", "Held", "Percentage", "Tentative Total", "Rem Sem Leaves"],
+      ["Code", "Subject", "Present", "Absent", "Cancelled", "Held", "Attendance %", "Tentative Total", "Remaining Leaves"],
+      ...activeSemester.subjects.map((sub) => {
+        const st = stats.subjectMap[sub.id];
+        return [
+          sub.code,
+          `"${sub.name.replace(/"/g, '""')}"`,
+          st.present,
+          st.absent,
+          st.cancelled,
+          st.held,
+          st.pct.toFixed(2),
+          st.tentativeTotal,
+          st.remainingLeaves,
+        ];
+      }),
     ];
-    activeSemester.subjects.forEach((sub) => {
-      const st = stats.bySubject[sub.id];
-      rows.push([
-        sub.code,
-        `"${sub.name.replace(/"/g, '""')}"`,
-        st.present,
-        st.absent,
-        st.off,
-        st.held,
-        `${st.pct.toFixed(1)}%`,
-        st.tentativeTotal,
-        st.remainingSemesterLeaves,
-      ]);
-    });
     const csv = rows.map((r) => r.join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bitmate-attendance-${formatDateKey(new Date())}.csv`;
+    a.download = `bitmate_attendance_${formatDateKey(new Date())}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast("CSV attendance report downloaded.");
+    pushToast("CSV report downloaded.");
   };
 
   return (
@@ -3901,72 +3835,106 @@ function ProfileView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
-            Profile, Semesters & Data
+            Profile & Data
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Manage semesters, tentative class budgets, cloud sync, and backups.
+            Manage semesters, subjects, attendance target, cloud sync, and backups.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={onOpenAuth}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+            className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-50"
           >
-            {authSession ? <Cloud className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
-            {authSession ? `@${authSession.username}` : "Sign In / Sync"}
+            {authSession ? `Synced: @${authSession.username}` : "Student Sync Login"}
           </button>
           <button
             onClick={onOpenAdmin}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+            className="px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
           >
-            <Shield className="w-3.5 h-3.5" /> Admin Backend
+            Admin Backend
           </button>
         </div>
       </div>
 
-      {/* Semester Switcher */}
+      {/* Semester Switcher & Dates */}
       <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-semibold text-neutral-900">Semester Workspaces</h3>
-        <div className="flex flex-wrap gap-2">
-          {workspace.semesters.map((sem) => (
-            <button
-              key={sem.id}
-              onClick={() =>
-                onUpdateWorkspace((prev) => ({ ...prev, activeSemesterId: sem.id }))
+        <h3 className="text-sm font-semibold text-neutral-900">Semester Workspace</h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <label className="block text-[11px] font-medium text-neutral-600">
+              Active Semester
+            </label>
+            <select
+              value={workspace.activeSemesterId}
+              onChange={(e) =>
+                onUpdateWorkspace((prev) => ({ ...prev, activeSemesterId: e.target.value }))
               }
-              className={`px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                sem.id === workspace.activeSemesterId
-                  ? "bg-neutral-900 text-white border-neutral-900"
-                  : "bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50"
-              }`}
+              className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
             >
-              {sem.name}
-            </button>
-          ))}
+              {workspace.semesters.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+
+            <form onSubmit={handleAddSemester} className="flex gap-2 pt-1">
+              <input
+                type="text"
+                value={newSemName}
+                onChange={(e) => setNewSemName(e.target.value)}
+                placeholder="Create new semester (e.g., Sem 6)"
+                className="flex-1 px-3 py-2 rounded-lg border border-neutral-200 text-xs"
+              />
+              <button
+                type="submit"
+                className="px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium"
+              >
+                Create
+              </button>
+            </form>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                Semester Start Date
+              </label>
+              <input
+                type="date"
+                value={activeSemester.startDate}
+                onChange={(e) =>
+                  onUpdateSemester((sem) => ({ ...sem, startDate: e.target.value }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                Semester End Date
+              </label>
+              <input
+                type="date"
+                value={activeSemester.endDate}
+                onChange={(e) =>
+                  onUpdateSemester((sem) => ({ ...sem, endDate: e.target.value }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+              />
+            </div>
+          </div>
         </div>
-        <form onSubmit={createSemester} className="flex gap-2 max-w-md">
-          <input
-            type="text"
-            value={newSemName}
-            onChange={(e) => setNewSemName(e.target.value)}
-            placeholder="New semester name (e.g., Semester 6)"
-            className="flex-1 px-3 py-1.5 rounded-lg border border-neutral-200 text-xs"
-          />
-          <button
-            type="submit"
-            className="px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
-          >
-            Create
-          </button>
-        </form>
       </section>
 
-      {/* Student Preferences & Semester Dates */}
+      {/* Preferences */}
       <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-semibold text-neutral-900">Preferences & Semester Dates</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <h3 className="text-sm font-semibold text-neutral-900">Student Preferences</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Display Handle</label>
+            <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+              Display Handle
+            </label>
             <input
               type="text"
               value={workspace.profile.handle}
@@ -3976,12 +3944,12 @@ function ProfileView({
                   profile: { ...prev.profile, handle: e.target.value },
                 }))
               }
-              className="w-full px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
+              className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">
-              Threshold ({workspace.profile.threshold}%)
+            <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+              Attendance Target ({workspace.profile.threshold}%)
             </label>
             <input
               type="range"
@@ -3994,14 +3962,15 @@ function ProfileView({
                   profile: { ...prev.profile, threshold: Number(e.target.value) },
                 }))
               }
-              className="w-full mt-1.5 accent-neutral-900"
+              className="w-full accent-neutral-900 mt-2"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Local Admin PIN</label>
+            <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+              Offline Fallback Admin PIN
+            </label>
             <input
-              type="text"
-              maxLength={6}
+              type="password"
               value={workspace.profile.localAdminPin || "1234"}
               onChange={(e) =>
                 onUpdateWorkspace((prev) => ({
@@ -4009,91 +3978,85 @@ function ProfileView({
                   profile: { ...prev.profile, localAdminPin: e.target.value },
                 }))
               }
-              className="w-full px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Semester Start</label>
-            <input
-              type="date"
-              value={activeSemester.startDate}
-              onChange={(e) =>
-                onUpdateSemester((sem) => ({ ...sem, startDate: e.target.value }))
-              }
-              className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Semester End</label>
-            <input
-              type="date"
-              value={activeSemester.endDate}
-              onChange={(e) =>
-                onUpdateSemester((sem) => ({ ...sem, endDate: e.target.value }))
-              }
-              className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
+              className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
             />
           </div>
         </div>
       </section>
 
-      {/* Subjects & Tentative Total Classes Management Table */}
-      <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-neutral-200">
-          <h3 className="text-sm font-semibold text-neutral-900">
-            Subjects & Tentative Total Classes
-          </h3>
-          <p className="text-xs text-neutral-500">
-            Edit estimated semester classes inline to calibrate your leave budget.
-          </p>
-        </div>
+      {/* Subjects & Tentative Total Classes Table */}
+      <section className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+        <h3 className="text-sm font-semibold text-neutral-900">
+          Subjects & Tentative Total Classes
+        </h3>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-neutral-200 text-[11px] font-mono uppercase text-neutral-500 bg-neutral-50">
-                <th className="py-2.5 px-4">Code</th>
-                <th className="py-2.5 px-4">Subject Name</th>
-                <th className="py-2.5 px-3 text-right">Credits</th>
-                <th className="py-2.5 px-3 text-right">Tentative Total</th>
-                <th className="py-2.5 px-3 text-right">Max Leaves</th>
-                <th className="py-2.5 px-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {activeSemester.subjects.map((sub) => {
-                const st = stats.bySubject[sub.id];
-                return (
+        <form onSubmit={handleAddSubject} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <input
+            type="text"
+            value={subForm.code}
+            onChange={(e) => setSubForm({ ...subForm, code: e.target.value })}
+            placeholder="Code (CS301)"
+            className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
+          <input
+            type="text"
+            value={subForm.name}
+            onChange={(e) => setSubForm({ ...subForm, name: e.target.value })}
+            placeholder="Subject Name"
+            className="sm:col-span-5 px-3 py-2 rounded-lg border border-neutral-200 text-xs"
+          />
+          <input
+            type="number"
+            min="1"
+            max="10"
+            value={subForm.credits}
+            onChange={(e) => setSubForm({ ...subForm, credits: e.target.value })}
+            placeholder="Credits"
+            className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
+          <input
+            type="number"
+            min="1"
+            max="200"
+            value={subForm.tentativeTotalClasses}
+            onChange={(e) => setSubForm({ ...subForm, tentativeTotalClasses: e.target.value })}
+            placeholder="Total Classes"
+            className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
+          <button
+            type="submit"
+            className="sm:col-span-1 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium"
+          >
+            Add
+          </button>
+        </form>
+
+        {activeSemester.subjects.length === 0 ? (
+          <p className="text-xs text-neutral-400">No subjects added in this semester yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-neutral-200 text-neutral-500 font-mono text-[11px]">
+                  <th className="py-2 pr-3">Code</th>
+                  <th className="py-2 px-3">Name</th>
+                  <th className="py-2 px-3">Credits</th>
+                  <th className="py-2 px-3">Tentative Total</th>
+                  <th className="py-2 pl-3 text-right">Remove</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {activeSemester.subjects.map((sub) => (
                   <tr key={sub.id}>
-                    <td className="py-2.5 px-4 font-mono font-semibold text-neutral-700">
-                      {sub.code}
-                    </td>
-                    <td className="py-2.5 px-4 font-medium text-neutral-900">{sub.name}</td>
-                    <td className="py-2.5 px-3 text-right">
-                      <input
-                        type="number"
-                        min="1"
-                        max="10"
-                        value={sub.credits}
-                        onChange={(e) =>
-                          onUpdateSemester((sem) => ({
-                            ...sem,
-                            subjects: sem.subjects.map((s) =>
-                              s.id === sub.id
-                                ? { ...s, credits: Math.max(1, Number(e.target.value) || 1) }
-                                : s
-                            ),
-                          }))
-                        }
-                        className="w-14 px-2 py-1 rounded border border-neutral-200 text-right font-mono"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
+                    <td className="py-2.5 pr-3 font-mono font-medium">{sub.code}</td>
+                    <td className="py-2.5 px-3">{sub.name}</td>
+                    <td className="py-2.5 px-3 font-mono">{sub.credits}</td>
+                    <td className="py-2.5 px-3">
                       <input
                         type="number"
                         min="1"
                         max="200"
-                        value={sub.tentativeTotalClasses}
+                        value={sub.tentativeTotalClasses || 36}
                         onChange={(e) =>
                           onUpdateSemester((sem) => ({
                             ...sem,
@@ -4110,191 +4073,251 @@ function ProfileView({
                             ),
                           }))
                         }
-                        className="w-16 px-2 py-1 rounded border border-neutral-200 text-right font-mono font-semibold"
+                        className="w-16 px-2 py-1 rounded border border-neutral-200 font-mono text-xs"
                       />
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-neutral-600">
-                      {st?.maxAllowedLeaves ?? 0}
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="py-2.5 pl-3 text-right">
                       <button
-                        onClick={() => removeSubject(sub)}
-                        className="text-neutral-400 hover:text-red-600"
+                        onClick={() =>
+                          onUpdateSemester((sem) => ({
+                            ...sem,
+                            subjects: sem.subjects.filter((s) => s.id !== sub.id),
+                            timetable: sem.timetable.filter((sl) => sl.subjectId !== sub.id),
+                          }))
+                        }
+                        className="text-neutral-400 hover:text-red-600 p-1"
                       >
-                        <Trash2 className="w-3.5 h-3.5 inline" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <form
-          onSubmit={addSubject}
-          className="p-4 bg-neutral-50 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-12 gap-2"
-        >
-          <input
-            type="text"
-            value={newSub.code}
-            onChange={(e) => setNewSub({ ...newSub, code: e.target.value })}
-            placeholder="Code (e.g., CS307)"
-            className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
-            required
-          />
-          <input
-            type="text"
-            value={newSub.name}
-            onChange={(e) => setNewSub({ ...newSub, name: e.target.value })}
-            placeholder="Subject Name"
-            className="sm:col-span-5 px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs"
-            required
-          />
-          <input
-            type="number"
-            min="1"
-            max="10"
-            value={newSub.credits}
-            onChange={(e) => setNewSub({ ...newSub, credits: e.target.value })}
-            placeholder="Credits"
-            className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
-          />
-          <input
-            type="number"
-            min="1"
-            max="200"
-            value={newSub.tentativeTotalClasses}
-            onChange={(e) => setNewSub({ ...newSub, tentativeTotalClasses: e.target.value })}
-            placeholder="Est Total"
-            className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
-          />
-          <button
-            type="submit"
-            className="sm:col-span-1 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
-          >
-            Add
-          </button>
-        </form>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
-      {/* Export / Import & Reset */}
-      <section className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={exportJson}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium hover:bg-neutral-50"
-          >
-            <Download className="w-3.5 h-3.5" /> Export JSON Backup
-          </button>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium hover:bg-neutral-50"
-          >
-            <Upload className="w-3.5 h-3.5" /> Import JSON
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json"
-            onChange={importJson}
-            className="hidden"
-          />
-          <button
-            onClick={downloadCsvReport}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium hover:bg-neutral-50"
-          >
-            <FileText className="w-3.5 h-3.5" /> CSV Attendance Report
-          </button>
-        </div>
+      {/* Data Export / Import / Reset */}
+      <section className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-wrap items-center gap-2.5">
+        <button
+          onClick={handleExportJson}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+        >
+          <Download className="w-3.5 h-3.5" /> Export JSON Backup
+        </button>
+
+        <button
+          onClick={() => importInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+        >
+          <Upload className="w-3.5 h-3.5" /> Import JSON
+        </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json"
+          onChange={handleImportJson}
+          className="hidden"
+        />
+
+        <button
+          onClick={handleExportCsv}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+        >
+          <FileText className="w-3.5 h-3.5" /> Download CSV Report
+        </button>
+
         <button
           onClick={() =>
             onRequestConfirm({
-              title: "Reset to Sample Data?",
+              title: "Reset to Blank Workspace?",
               message:
-                "This replaces your current workspace with the default sample engineering semester.",
+                "This clears your current semesters, subjects, timetable, exams, and tasks back to a clean blank start.",
               confirmLabel: "Reset Workspace",
               onConfirm: () => {
-                onUpdateWorkspace(createSeedWorkspace());
-                pushToast("Workspace reset to sample data.");
+                onUpdateWorkspace(createBlankWorkspace());
+                pushToast("Workspace reset to blank.");
               },
             })
           }
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
         >
-          <RefreshCw className="w-3.5 h-3.5" /> Reset Sample Data
+          <RefreshCw className="w-3.5 h-3.5" /> Reset to Blank
         </button>
       </section>
+
+      <CreatorCreditBanner siteSettings={siteSettings} />
     </div>
   );
 }
 
 // ============================================================================
-// 16. PRIVACY-FIRST CROSS-DEVICE STUDENT LOGIN MODAL (USER ID + PIN)
+// 15B. QUICK ADD SUBJECT MODAL
 // ============================================================================
-function StudentAuthModal({ sb, authSession, workspace, onClose, onSuccess, onSignOut, pushToast }) {
-  const [mode, setMode] = useState("signin"); // signin | signup
+function AddSubjectModal({ onAdd, onClose }) {
+  const [form, setForm] = useState({
+    code: "",
+    name: "",
+    credits: "3",
+    tentativeTotalClasses: "36",
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!form.code.trim() || !form.name.trim()) return;
+    onAdd(form);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div className="bg-white border border-neutral-200 rounded-xl max-w-md w-full p-5 shadow-xl space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-neutral-900">Add Subject</h3>
+            <p className="text-xs text-neutral-500">Add a course to your active semester.</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-md text-neutral-400 hover:text-neutral-700"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">Course Code</label>
+              <input
+                type="text"
+                value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value })}
+                placeholder="CS301"
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                required
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-xs text-neutral-600 mb-1">Subject Name</label>
+              <input
+                type="text"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="Operating Systems"
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">Credits</label>
+              <input
+                type="number"
+                min="1"
+                max="10"
+                value={form.credits}
+                onChange={(e) => setForm({ ...form, credits: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">Tentative Total Classes</label>
+              <input
+                type="number"
+                min="1"
+                max="200"
+                value={form.tentativeTotalClasses}
+                onChange={(e) => setForm({ ...form, tentativeTotalClasses: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-2 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+            >
+              Add Subject
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 16. PRIVACY-FIRST STUDENT LOGIN MODAL (USER ID + PIN)
+// ============================================================================
+function StudentAuthModal({ sb, authSession, workspace, onSuccess, onSignOut, onClose }) {
+  const [mode, setMode] = useState("login"); // login | signup
   const [userIdInput, setUserIdInput] = useState("");
-  const [pinInput, setPinInput] = useState("");
+  const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
-    const cleanId = userIdInput.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    const cleanPin = pinInput.trim();
-
+    const cleanId = userIdInput.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
     if (cleanId.length < 3) {
-      setError("User ID must be at least 3 letters/numbers (e.g., ece_wolf).");
+      setError("User ID must be at least 3 characters (letters, numbers, underscore).");
       return;
     }
-    if (!/^\d{4,6}$/.test(cleanPin)) {
+    if (!/^\d{4,6}$/.test(pin)) {
       setError("PIN must be 4 to 6 digits.");
       return;
     }
-
     if (!sb.isConfigured) {
-      // Offline local handle mode
-      onSuccess({ userId: null, username: cleanId, accessToken: null }, null);
+      setError("Supabase keys are not configured. You can continue offline on this device.");
       return;
     }
 
     setLoading(true);
-    const syntheticEmail = `${cleanId}@bitmate.local`;
-    // Pad PIN internally to satisfy Supabase 6+ char password requirement while student enters 4-6 digits
-    const syntheticPassword = `bm_${cleanPin}_pin`;
-
     try {
-      let authData;
+      const internalEmail = `${cleanId}@bitmate.local`;
+      const internalPass = `bm_pin_${pin}_secure`;
+      let authRes;
       if (mode === "signup") {
-        authData = await sb.signUp(syntheticEmail, syntheticPassword);
-        if (!authData?.access_token) {
-          authData = await sb.signInWithPassword(syntheticEmail, syntheticPassword);
+        authRes = await sb.signUp(internalEmail, internalPass);
+        if (!authRes?.access_token) {
+          authRes = await sb.signInWithPassword(internalEmail, internalPass);
         }
       } else {
-        authData = await sb.signInWithPassword(syntheticEmail, syntheticPassword);
+        authRes = await sb.signInWithPassword(internalEmail, internalPass);
       }
 
-      const accessToken = authData.access_token;
-      const uidVal = authData.user?.id;
+      const accessToken = authRes?.access_token;
+      const uidVal = authRes?.user?.id;
       if (!accessToken || !uidVal) {
-        throw new Error("Authentication succeeded without session token. Disable email confirmation in Supabase Auth settings.");
+        throw new Error("Could not establish session. Ensure Confirm Email is turned OFF in Supabase.");
       }
 
-      let pulled = null;
-      if (mode === "signin") {
-        const remote = await sb.fetchWorkspace(uidVal, accessToken);
-        if (remote?.workspace_data && Array.isArray(remote.workspace_data.semesters)) {
-          pulled = remote.workspace_data;
-        } else {
-          await sb.upsertWorkspace(uidVal, cleanId, workspace, accessToken);
-        }
+      const existing = await sb.fetchWorkspace(uidVal, accessToken);
+      let pulledWorkspace = null;
+      if (existing?.workspace_data && Array.isArray(existing.workspace_data.semesters)) {
+        pulledWorkspace = existing.workspace_data;
       } else {
-        await sb.upsertWorkspace(uidVal, cleanId, workspace, accessToken);
+        await sb.upsertWorkspace(
+          { userId: uidVal, username: cleanId, workspaceData: workspace },
+          accessToken
+        );
       }
 
-      onSuccess({ userId: uidVal, username: cleanId, accessToken }, pulled);
+      onSuccess({ userId: uidVal, username: cleanId, accessToken }, pulledWorkspace);
     } catch (err) {
       setError(err.message || "Authentication failed.");
     } finally {
@@ -4304,49 +4327,43 @@ function StudentAuthModal({ sb, authSession, workspace, onClose, onSuccess, onSi
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div className="bg-white border border-neutral-200 rounded-xl max-w-md w-full p-6 shadow-xl space-y-4">
-        <div className="flex items-start justify-between">
+      <div className="bg-white border border-neutral-200 rounded-xl max-w-md w-full p-5 shadow-xl space-y-4">
+        <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-base font-semibold text-neutral-900">
+            <h3 className="text-sm font-semibold text-neutral-900">
               Privacy-First Cross-Device Sync
             </h3>
-            <p className="text-xs text-neutral-500 mt-0.5">
-              No real names, emails, or phone numbers collected.
-            </p>
+            <p className="text-xs text-neutral-500">No real name, email, or phone required.</p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-md text-neutral-400 hover:text-neutral-700">
+          <button onClick={onClose} className="p-1 text-neutral-400 hover:text-neutral-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {authSession ? (
           <div className="space-y-4">
-            <div className="p-4 rounded-lg bg-neutral-50 border border-neutral-200">
-              <p className="text-xs text-neutral-500">Signed in as</p>
-              <p className="text-sm font-mono font-semibold text-neutral-900 mt-0.5">
-                @{authSession.username}
-              </p>
-              <p className="text-[11px] text-neutral-500 mt-1">
-                {sb.isConfigured && authSession.accessToken
-                  ? "Workspace automatically syncs across devices."
-                  : "Offline handle active on this device."}
+            <div className="p-3.5 rounded-lg bg-neutral-50 border border-neutral-200 text-xs space-y-1">
+              <p className="text-neutral-500">Signed in as</p>
+              <p className="font-mono font-semibold text-neutral-900">@{authSession.username}</p>
+              <p className="text-[11px] text-neutral-500">
+                Your semesters, timetable, attendance, and grades sync automatically.
               </p>
             </div>
             <button
               onClick={onSignOut}
-              className="w-full py-2 rounded-lg border border-red-200 text-red-700 text-xs font-medium hover:bg-red-50 inline-flex items-center justify-center gap-1.5"
+              className="w-full py-2 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50 inline-flex items-center justify-center gap-1.5"
             >
-              <LogOut className="w-3.5 h-3.5" /> Sign Out
+              <LogOut className="w-3.5 h-3.5" /> Sign Out (Switch to Offline)
             </button>
           </div>
         ) : (
-          <>
-            <div className="grid grid-cols-2 bg-neutral-100 p-1 rounded-lg">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-2 rounded-lg border border-neutral-200 p-1 bg-neutral-50">
               <button
                 type="button"
-                onClick={() => setMode("signin")}
+                onClick={() => setMode("login")}
                 className={`py-1.5 rounded-md text-xs font-medium ${
-                  mode === "signin" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-600"
+                  mode === "login" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500"
                 }`}
               >
                 Sign In
@@ -4355,68 +4372,57 @@ function StudentAuthModal({ sb, authSession, workspace, onClose, onSuccess, onSi
                 type="button"
                 onClick={() => setMode("signup")}
                 className={`py-1.5 rounded-md text-xs font-medium ${
-                  mode === "signup" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-600"
+                  mode === "signup" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500"
                 }`}
               >
                 Create User ID
               </button>
             </div>
 
-            {!sb.isConfigured && (
-              <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 text-[11px] text-neutral-600">
-                Supabase keys are not configured yet — running in offline localStorage mode.
-              </div>
-            )}
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">Unique User ID</label>
+              <input
+                type="text"
+                value={userIdInput}
+                onChange={(e) => setUserIdInput(e.target.value)}
+                placeholder="e.g., ece_wolf"
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                required
+              />
+            </div>
 
-            <form onSubmit={handleSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1">
-                  Unique User ID
-                </label>
-                <input
-                  type="text"
-                  value={userIdInput}
-                  onChange={(e) => setUserIdInput(e.target.value)}
-                  placeholder="e.g. ece_wolf"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1">
-                  4–6 Digit PIN
-                </label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                  placeholder="••••"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono tracking-widest"
-                  required
-                />
-              </div>
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">4–6 Digit PIN</label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                placeholder="••••"
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono"
+                required
+              />
+            </div>
 
-              <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
-                Save your <strong>User ID</strong> and <strong>PIN</strong> safely. Because BITMate
-                never collects emails or phone numbers, forgotten PINs cannot be reset.
-              </div>
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-[11px] text-neutral-600">
+              Save your User ID and PIN carefully—because BITMate collects no email address,
+              forgotten PINs cannot be reset.
+            </div>
 
-              {error && <p className="text-xs text-red-600">{error}</p>}
+            {error && <p className="text-xs text-red-600">{error}</p>}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
-              >
-                {loading
-                  ? "Syncing..."
-                  : mode === "signup"
-                  ? "Create ID & Sync Workspace"
-                  : "Sign In & Pull Workspace"}
-              </button>
-            </form>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
+            >
+              {loading
+                ? "Syncing..."
+                : mode === "signup"
+                ? "Create Sync Account"
+                : "Sign In & Pull Data"}
+            </button>
 
             <button
               type="button"
@@ -4425,7 +4431,7 @@ function StudentAuthModal({ sb, authSession, workspace, onClose, onSuccess, onSi
             >
               Continue offline on this device
             </button>
-          </>
+          </form>
         )}
       </div>
     </div>
@@ -4445,128 +4451,111 @@ function CutAnyDateModal({
 }) {
   const today = formatDateKey(new Date());
   const yesterday = addDays(today, -1);
-  const dow = getDayOfWeek(date);
-  const slots = useMemo(
-    () =>
-      semester.timetable
-        .filter((s) => s.day === dow)
-        .sort((a, b) => a.start.localeCompare(b.start)),
-    [semester.timetable, dow]
-  );
-
-  const subjectLookup = useMemo(() => {
-    const m = {};
-    semester.subjects.forEach((s) => (m[s.id] = s));
-    return m;
-  }, [semester.subjects]);
+  const dow = parseDateKey(date).getDay();
+  const slots = semester.timetable
+    .filter((sl) => sl.day === dow)
+    .sort((a, b) => (a.start || "").localeCompare(b.start || ""));
+  const overrides = semester.overrides?.[date] || {};
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div className="bg-white border border-neutral-200 rounded-xl max-w-lg w-full overflow-hidden shadow-xl">
-        <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
+      <div className="bg-white border border-neutral-200 rounded-xl max-w-lg w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-neutral-900">Cut Any Date</h3>
             <p className="text-xs text-neutral-500">
-              Override individual classes or mark an entire day.
+              Override attendance for any past or current day.
             </p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-md text-neutral-400 hover:text-neutral-700">
+          <button onClick={onClose} className="p-1 text-neutral-400 hover:text-neutral-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="date"
-              max={today}
-              value={date}
-              onChange={(e) => onChangeDate(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
-            />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            value={date}
+            max={today}
+            onChange={(e) => onChangeDate(e.target.value)}
+            className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-mono"
+          />
+          <button
+            onClick={() => onChangeDate(yesterday)}
+            className="px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs hover:bg-neutral-50"
+          >
+            Yesterday
+          </button>
+          <button
+            onClick={() => onChangeDate(today)}
+            className="px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs hover:bg-neutral-50"
+          >
+            Today
+          </button>
+        </div>
+
+        {slots.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
             <button
-              onClick={() => onChangeDate(yesterday)}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
-                date === yesterday
-                  ? "bg-neutral-900 text-white border-neutral-900"
-                  : "border-neutral-200 text-neutral-700 hover:bg-neutral-50"
-              }`}
+              onClick={() => onSetWholeDay(date, "absent")}
+              className="px-2.5 py-1.5 rounded-md border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
             >
-              Yesterday
+              Full Cut Day
             </button>
             <button
-              onClick={() => onChangeDate(today)}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
-                date === today
-                  ? "bg-neutral-900 text-white border-neutral-900"
-                  : "border-neutral-200 text-neutral-700 hover:bg-neutral-50"
-              }`}
+              onClick={() => onSetWholeDay(date, "cancelled")}
+              className="px-2.5 py-1.5 rounded-md border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
             >
-              Today
+              Holiday / Off
+            </button>
+            <button
+              onClick={() => onSetWholeDay(date, "present")}
+              className="px-2.5 py-1.5 rounded-md border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+            >
+              All Present
             </button>
           </div>
+        )}
 
-          {slots.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                onClick={() => onSetWholeDay(date, "absent")}
-                className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100"
-              >
-                Full Cut Day
-              </button>
-              <button
-                onClick={() => onSetWholeDay(date, "off")}
-                className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-700 text-xs font-medium hover:bg-neutral-200"
-              >
-                Holiday / Off
-              </button>
-              <button
-                onClick={() => onSetWholeDay(date, "present")}
-                className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-white text-neutral-800 text-xs font-medium hover:bg-neutral-50"
-              >
-                All Present
-              </button>
-            </div>
-          )}
-
-          <div className="divide-y divide-neutral-200 border border-neutral-200 rounded-xl overflow-hidden">
-            {slots.length === 0 ? (
-              <div className="p-6 text-center text-xs text-neutral-500">
-                No classes scheduled on {formatReadableDate(date)}.
-              </div>
-            ) : (
-              slots.map((slot) => {
-                const sub = subjectLookup[slot.subjectId];
-                const status = getEffectiveStatus(date, slot.id, semester.overrides);
-                return (
-                  <div
-                    key={slot.id}
-                    className="px-4 py-3 flex items-center justify-between gap-3 bg-white"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-neutral-900 truncate">
-                        {sub ? `${sub.code} · ${sub.name}` : "Unknown"}
-                      </p>
-                      <p className="text-[11px] font-mono text-neutral-500">
-                        {slot.start}–{slot.end} • {slot.type}
-                      </p>
-                    </div>
-                    <div className="flex gap-1 shrink-0">
-                      {["present", "absent", "off"].map((st) => (
-                        <StatusPill
-                          key={st}
-                          status={st}
-                          compact
-                          active={status === st}
-                          onClick={() => onToggleStatus(date, slot.id, st)}
-                        />
-                      ))}
-                    </div>
+        <div className="space-y-2.5">
+          {slots.length === 0 ? (
+            <p className="text-xs text-neutral-500 py-6 text-center">
+              No classes scheduled on {DAY_NAMES[dow]}.
+            </p>
+          ) : (
+            slots.map((slot) => {
+              const sub = semester.subjects.find((s) => s.id === slot.subjectId);
+              if (!sub) return null;
+              const status = overrides[slot.id] || "present";
+              return (
+                <div
+                  key={slot.id}
+                  className="p-3 rounded-lg border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-neutral-900">
+                      <span className="font-mono text-neutral-500 mr-1.5">{sub.code}</span>
+                      {sub.name}
+                    </p>
+                    <p className="text-[11px] font-mono text-neutral-500">
+                      {slot.start}–{slot.end} · {slot.type}
+                    </p>
                   </div>
-                );
-              })
-            )}
-          </div>
+                  <div className="flex gap-1.5">
+                    {["present", "absent", "cancelled"].map((st) => (
+                      <StatusPill
+                        key={st}
+                        status={st}
+                        compact
+                        active={status === st}
+                        onClick={() => onToggleStatus(date, slot.id, st)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
@@ -4574,23 +4563,22 @@ function CutAnyDateModal({
 }
 
 // ============================================================================
-// 18. RESOURCE PREVIEW MODAL
+// 18. RESOURCE PREVIEW & CONFIRM DIALOG MODALS
 // ============================================================================
 function ResourcePreviewModal({ resource, onClose }) {
   const isPdf =
-    resource.file_url &&
-    (resource.file_url.toLowerCase().includes(".pdf") ||
-      (resource.file_name || "").toLowerCase().endsWith(".pdf"));
+    (resource.file_url || "").toLowerCase().includes(".pdf") ||
+    (resource.file_name || "").toLowerCase().endsWith(".pdf");
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div className="bg-white border border-neutral-200 rounded-xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
+      <div className="bg-white border border-neutral-200 rounded-xl max-w-4xl w-full h-[85vh] flex flex-col shadow-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <span className="text-[10px] font-mono uppercase text-neutral-500">
-              {resource.category} • {resource.subject} • {resource.semester}
-            </span>
             <h3 className="text-sm font-semibold text-neutral-900 truncate">{resource.title}</h3>
+            <p className="text-[11px] font-mono text-neutral-500">
+              {resource.subject} · {resource.semester} · {resource.category}
+            </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {resource.file_url && (
@@ -4598,39 +4586,56 @@ function ResourcePreviewModal({ resource, onClose }) {
                 href={resource.file_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium hover:bg-neutral-50"
+                className="px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium inline-flex items-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" /> Open / Download
+                <ExternalLink className="w-3.5 h-3.5" /> Open File
               </a>
             )}
-            <button onClick={onClose} className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700">
+            <button onClick={onClose} className="p-1.5 text-neutral-400 hover:text-neutral-700">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-neutral-50">
-          {isPdf ? (
+        <div className="flex-1 bg-neutral-50 overflow-auto p-4">
+          {resource.file_url && isPdf ? (
             <iframe
               src={resource.file_url}
               title={resource.title}
-              className="w-full h-[60vh] rounded-lg border border-neutral-200 bg-white"
+              className="w-full h-full rounded-lg border border-neutral-200 bg-white"
             />
-          ) : null}
+          ) : (
+            <div className="bg-white border border-neutral-200 rounded-lg p-5 space-y-3 text-xs text-neutral-700 whitespace-pre-wrap">
+              {resource.notes || "No inline preview available. Use Open File to view or download."}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-          {resource.notes ? (
-            <div className="bg-white border border-neutral-200 rounded-lg p-5">
-              <pre className="text-xs font-mono text-neutral-800 whitespace-pre-wrap leading-relaxed">
-                {resource.notes}
-              </pre>
-            </div>
-          ) : !isPdf ? (
-            <div className="bg-white border border-neutral-200 rounded-lg p-8 text-center text-xs text-neutral-500">
-              {resource.file_url
-                ? "Click 'Open / Download' above to view this file."
-                : "No preview content available."}
-            </div>
-          ) : null}
+function ConfirmDialog({ title, message, confirmLabel = "Confirm", onConfirm, onCancel }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div className="bg-white border border-neutral-200 rounded-xl max-w-sm w-full p-5 shadow-xl space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
+          <p className="text-xs text-neutral-500 mt-1">{message}</p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onCancel}
+            className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700"
+          >
+            {confirmLabel}
+          </button>
         </div>
       </div>
     </div>
@@ -4638,7 +4643,7 @@ function ResourcePreviewModal({ resource, onClose }) {
 }
 
 // ============================================================================
-// 19. GLOBAL ADMIN BACKEND MODAL (RESOURCES, SPONSORS & SUPABASE SETUP)
+// 19. GLOBAL ADMIN BACKEND MODAL (RESOURCES, SPONSORS, CREATOR & SUPABASE SETUP)
 // ============================================================================
 function AdminBackendModal({
   sb,
@@ -4649,6 +4654,8 @@ function AdminBackendModal({
   setResources,
   sponsors,
   setSponsors,
+  siteSettings,
+  setSiteSettings,
   subjects,
   onRefreshCloud,
   onClose,
@@ -4656,23 +4663,24 @@ function AdminBackendModal({
 }) {
   const [adminToken, setAdminToken] = useState(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
-  const [adminTab, setAdminTab] = useState("resources"); // resources | sponsors | setup
+  const [adminTab, setAdminTab] = useState("resources"); // resources | sponsors | creator | setup
 
-  // Auth form
+  // Login form
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [pinAttempt, setPinAttempt] = useState("");
-  const [authError, setAuthError] = useState("");
+  const [pinInput, setPinInput] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
 
   // Resource form
   const [editingResId, setEditingResId] = useState(null);
   const [resForm, setResForm] = useState({
     title: "",
-    subject: subjects[0]?.code || "CS301",
-    semester: "Semester 5",
+    subject: subjects[0]?.code || "GEN",
+    semester: "Sem 5",
     category: "PYQ Papers",
     notes: "",
+    file_url: "",
   });
   const [resFile, setResFile] = useState(null);
   const [resSaving, setResSaving] = useState(false);
@@ -4687,9 +4695,18 @@ function AdminBackendModal({
     is_active: true,
   });
 
+  // Creator & Contact form
+  const [creatorForm, setCreatorForm] = useState({
+    creator_name: siteSettings?.creator_name || "",
+    creator_tagline: siteSettings?.creator_tagline || "",
+    contact_email: siteSettings?.contact_email || "",
+  });
+  const [creatorSaving, setCreatorSaving] = useState(false);
+
   // Supabase config form
   const [cfgUrl, setCfgUrl] = useState(supabaseCfg.url);
   const [cfgKey, setCfgKey] = useState(supabaseCfg.anonKey);
+  const [copiedSql, setCopiedSql] = useState(false);
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
@@ -4703,16 +4720,16 @@ function AdminBackendModal({
         setIsUnlocked(true);
         pushToast("Admin authenticated via Supabase.");
       } catch (err) {
-        setAuthError(err.message || "Supabase admin login failed.");
+        setAuthError(err.message || "Admin login failed.");
       } finally {
         setAuthLoading(false);
       }
     } else {
-      if (pinAttempt.trim() === String(localPin)) {
+      if (pinInput === (localPin || "1234")) {
         setIsUnlocked(true);
-        pushToast("Offline Admin unlocked.");
+        pushToast("Admin unlocked in offline mode.");
       } else {
-        setAuthError("Incorrect local Admin PIN (default: 1234).");
+        setAuthError("Incorrect local PIN (default: 1234).");
       }
     }
   };
@@ -4722,68 +4739,60 @@ function AdminBackendModal({
     if (!resForm.title.trim()) return;
     setResSaving(true);
     try {
-      const existing = editingResId ? resources.find((r) => r.id === editingResId) : null;
-      let fileMeta = {
-        file_path: existing?.file_path || "",
-        file_url: existing?.file_url || "",
-        file_name: existing?.file_name || "",
-        file_size: existing?.file_size || 0,
-      };
-
-      if (resFile) {
-        if (sb.isConfigured && adminToken) {
-          if (existing?.file_path) {
-            await sb.deleteFile(existing.file_path, adminToken).catch(() => {});
-          }
-          const path = `${resForm.subject}/${Date.now()}_${resFile.name.replace(/\s+/g, "_")}`;
-          fileMeta = await sb.uploadFile(resFile, path, adminToken);
-        } else {
-          // Local offline preview URL
-          fileMeta = {
-            file_path: "",
-            file_url: URL.createObjectURL(resFile),
-            file_name: resFile.name,
-            file_size: resFile.size,
-          };
-        }
+      let fileMeta = {};
+      if (resFile && sb.isConfigured && adminToken) {
+        const up = await sb.uploadFile(resFile, adminToken);
+        fileMeta = {
+          file_path: up.filePath,
+          file_url: up.publicUrl,
+          file_name: up.fileName,
+          file_size: up.fileSize,
+        };
       }
 
-      const payload = { ...resForm, ...fileMeta };
+      const payload = {
+        title: resForm.title.trim(),
+        subject: resForm.subject.trim().toUpperCase() || "GEN",
+        semester: resForm.semester.trim() || "General",
+        category: resForm.category,
+        notes: resForm.notes.trim(),
+        file_url: fileMeta.file_url || resForm.file_url.trim(),
+        ...(fileMeta.file_path ? fileMeta : {}),
+      };
 
       if (sb.isConfigured && adminToken) {
         if (editingResId) {
           const updated = await sb.updateResource(editingResId, payload, adminToken);
           setResources((prev) => prev.map((r) => (r.id === editingResId ? updated : r)));
-          pushToast("Cloud resource updated.");
         } else {
           const inserted = await sb.insertResource(payload, adminToken);
           setResources((prev) => [inserted, ...prev]);
-          pushToast("Resource uploaded to Supabase.");
         }
+        await onRefreshCloud();
       } else {
         if (editingResId) {
           setResources((prev) =>
             prev.map((r) => (r.id === editingResId ? { ...r, ...payload } : r))
           );
-          pushToast("Local resource updated.");
         } else {
           setResources((prev) => [
-            { id: uid("res"), ...payload, created_at: new Date().toISOString() },
+            { id: uid("res"), created_at: new Date().toISOString(), ...payload },
             ...prev,
           ]);
-          pushToast("Resource saved locally.");
         }
       }
 
       setEditingResId(null);
+      setResFile(null);
       setResForm({
         title: "",
-        subject: subjects[0]?.code || "CS301",
-        semester: "Semester 5",
+        subject: subjects[0]?.code || "GEN",
+        semester: "Sem 5",
         category: "PYQ Papers",
         notes: "",
+        file_url: "",
       });
-      setResFile(null);
+      pushToast("Resource saved.");
     } catch (err) {
       pushToast(err.message || "Failed to save resource.", "error");
     } finally {
@@ -4794,7 +4803,7 @@ function AdminBackendModal({
   const handleDeleteResource = async (res) => {
     try {
       if (sb.isConfigured && adminToken) {
-        if (res.file_path) await sb.deleteFile(res.file_path, adminToken).catch(() => {});
+        if (res.file_path) await sb.deleteFile(res.file_path, adminToken);
         await sb.deleteResource(res.id, adminToken);
       }
       setResources((prev) => prev.filter((r) => r.id !== res.id));
@@ -4806,24 +4815,32 @@ function AdminBackendModal({
 
   const handleSaveSponsor = async (e) => {
     e.preventDefault();
-    if (!spForm.name.trim() || !spForm.tagline.trim()) return;
+    if (!spForm.name.trim()) return;
     try {
+      const payload = {
+        name: spForm.name.trim(),
+        tagline: spForm.tagline.trim(),
+        link_url: spForm.link_url.trim(),
+        image_url: spForm.image_url.trim(),
+        is_active: Boolean(spForm.is_active),
+      };
+
       if (sb.isConfigured && adminToken) {
         if (editingSpId) {
-          const updated = await sb.updateSponsor(editingSpId, spForm, adminToken);
+          const updated = await sb.updateSponsor(editingSpId, payload, adminToken);
           setSponsors((prev) => prev.map((s) => (s.id === editingSpId ? updated : s)));
         } else {
-          const inserted = await sb.insertSponsor(spForm, adminToken);
+          const inserted = await sb.insertSponsor(payload, adminToken);
           setSponsors((prev) => [inserted, ...prev]);
         }
       } else {
         if (editingSpId) {
           setSponsors((prev) =>
-            prev.map((s) => (s.id === editingSpId ? { ...s, ...spForm } : s))
+            prev.map((s) => (s.id === editingSpId ? { ...s, ...payload } : s))
           );
         } else {
           setSponsors((prev) => [
-            { id: uid("sp"), ...spForm, created_at: new Date().toISOString() },
+            { id: uid("sp"), created_at: new Date().toISOString(), ...payload },
             ...prev,
           ]);
         }
@@ -4837,8 +4854,8 @@ function AdminBackendModal({
   };
 
   const toggleSponsorActive = async (sp) => {
-    const nextVal = !sp.is_active;
     try {
+      const nextVal = !sp.is_active;
       if (sb.isConfigured && adminToken) {
         await sb.updateSponsor(sp.id, { is_active: nextVal }, adminToken);
       }
@@ -4863,110 +4880,117 @@ function AdminBackendModal({
     }
   };
 
+  const handleSaveCreator = async (e) => {
+    e.preventDefault();
+    setCreatorSaving(true);
+    try {
+      const payload = {
+        id: "main",
+        creator_name: creatorForm.creator_name.trim(),
+        creator_tagline: creatorForm.creator_tagline.trim(),
+        contact_email: creatorForm.contact_email.trim(),
+      };
+      if (sb.isConfigured && adminToken) {
+        const saved = await sb.upsertSiteSettings(payload, adminToken);
+        setSiteSettings(saved || payload);
+        pushToast("Creator credit & contact email synced to Supabase.");
+      } else {
+        setSiteSettings(payload);
+        pushToast("Creator credit & contact email saved locally.");
+      }
+    } catch (err) {
+      pushToast(err.message || "Failed to save creator details.", "error");
+    } finally {
+      setCreatorSaving(false);
+    }
+  };
+
   const copySql = async () => {
     try {
       await navigator.clipboard.writeText(SUPABASE_SQL_SETUP);
-      pushToast("SQL setup script copied to clipboard.");
+      setCopiedSql(true);
+      setTimeout(() => setCopiedSql(false), 2000);
+      pushToast("SQL setup script copied.");
     } catch {
-      pushToast("Copy failed — select and copy manually.", "error");
+      pushToast("Copy failed—select and copy manually.", "error");
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div className="bg-white border border-neutral-200 rounded-xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Shield className="w-4 h-4 text-neutral-900" />
-            <div>
-              <h3 className="text-sm font-semibold text-neutral-900">BITMate Admin Backend</h3>
-              <p className="text-[11px] text-neutral-500">
-                {sb.isConfigured
-                  ? `Connected to ${sb.baseUrl}`
-                  : "Offline Mode (Local Storage Fallback)"}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div className="bg-white border border-neutral-200 rounded-xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-neutral-700" />
+            <h3 className="text-sm font-semibold text-neutral-900">BITMate Admin Backend</h3>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700">
+          <button onClick={onClose} className="p-1 text-neutral-400 hover:text-neutral-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Auth Gate or Tabs */}
         {!isUnlocked ? (
-          <div className="p-6 max-w-sm mx-auto w-full space-y-4">
+          <form onSubmit={handleAdminLogin} className="p-6 max-w-sm mx-auto w-full space-y-4">
             <div className="text-center space-y-1">
-              <div className="w-10 h-10 rounded-full bg-neutral-100 border border-neutral-200 flex items-center justify-center mx-auto">
-                <Lock className="w-4 h-4 text-neutral-800" />
-              </div>
+              <Lock className="w-6 h-6 text-neutral-400 mx-auto" />
               <h4 className="text-sm font-semibold text-neutral-900">
-                {sb.isConfigured ? "Supabase Admin Sign-In" : "Local Admin PIN"}
+                {sb.isConfigured ? "Supabase Admin Login" : "Offline Admin PIN"}
               </h4>
               <p className="text-xs text-neutral-500">
                 {sb.isConfigured
-                  ? "Sign in with your Supabase Admin Email & Password so Postgres RLS verifies your Admin UID."
-                  : "Enter local fallback Admin PIN (default: 1234)."}
+                  ? "Sign in with your Supabase Auth Admin Email & Password."
+                  : "Supabase keys are blank. Enter local fallback PIN (default: 1234)."}
               </p>
             </div>
 
-            <form onSubmit={handleAdminLogin} className="space-y-3">
-              {sb.isConfigured ? (
-                <>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@yourdomain.com"
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs"
-                    required
-                  />
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password"
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs"
-                    required
-                  />
-                </>
-              ) : (
+            {sb.isConfigured ? (
+              <>
                 <input
-                  type="password"
-                  value={pinAttempt}
-                  onChange={(e) => setPinAttempt(e.target.value)}
-                  placeholder="Enter PIN (1234)"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono text-center tracking-widest"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@yourdomain.com"
+                  className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs"
                   required
                 />
-              )}
-              {authError && <p className="text-xs text-red-600">{authError}</p>}
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
-              >
-                {authLoading ? "Verifying..." : "Unlock Admin"}
-              </button>
-            </form>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs"
+                  required
+                />
+              </>
+            ) : (
+              <input
+                type="password"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Enter PIN (1234)"
+                className="w-full px-3 py-2 rounded-lg border border-neutral-200 text-xs font-mono text-center"
+                required
+              />
+            )}
+
+            {authError && <p className="text-xs text-red-600 text-center">{authError}</p>}
 
             <button
-              onClick={() => {
-                setIsUnlocked(true);
-                setAdminTab("setup");
-              }}
-              className="w-full text-center text-[11px] text-neutral-500 hover:underline"
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
             >
-              Open Supabase Setup Guide →
+              {authLoading ? "Verifying..." : "Unlock Admin Panel"}
             </button>
-          </div>
+          </form>
         ) : (
           <>
             {/* Admin Tabs */}
-            <div className="px-5 pt-3 border-b border-neutral-200 flex gap-2 bg-neutral-50">
+            <div className="px-5 pt-3 border-b border-neutral-200 flex flex-wrap gap-2 bg-neutral-50">
               {[
                 { id: "resources", label: "PYQs & Notes", icon: FileText },
                 { id: "sponsors", label: "Sponsors & Banners", icon: Megaphone },
+                { id: "creator", label: "Creator & Contact", icon: Mail },
                 { id: "setup", label: "Supabase Setup", icon: Database },
               ].map((t) => {
                 const Icon = t.icon;
@@ -4980,14 +5004,14 @@ function AdminBackendModal({
                         : "border-transparent text-neutral-500 hover:text-neutral-800"
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" /> {t.label}
+                    <Icon className="w-3.5 h-3.5" />
+                    {t.label}
                   </button>
                 );
               })}
             </div>
 
-            {/* Admin Content */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto p-5">
               {/* TAB 1: RESOURCES */}
               {adminTab === "resources" && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -4996,13 +5020,13 @@ function AdminBackendModal({
                     className="lg:col-span-5 bg-neutral-50 border border-neutral-200 rounded-xl p-4 space-y-3 self-start"
                   >
                     <h4 className="text-xs font-semibold text-neutral-900">
-                      {editingResId ? "Edit Resource" : "Upload New PYQ / Note"}
+                      {editingResId ? "Edit Resource" : "Upload PYQ / Note"}
                     </h4>
                     <input
                       type="text"
                       value={resForm.title}
                       onChange={(e) => setResForm({ ...resForm, title: e.target.value })}
-                      placeholder="Title (e.g., CS301 Mid-Sem 2025)"
+                      placeholder="Title (e.g., OS Midsem 2025)"
                       className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                       required
                     />
@@ -5012,121 +5036,111 @@ function AdminBackendModal({
                         value={resForm.subject}
                         onChange={(e) => setResForm({ ...resForm, subject: e.target.value })}
                         placeholder="Subject Code"
-                        className="px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
-                        required
+                        className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
                       />
                       <input
                         type="text"
                         value={resForm.semester}
                         onChange={(e) => setResForm({ ...resForm, semester: e.target.value })}
-                        placeholder="Semester 5"
-                        className="px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs"
-                        required
+                        placeholder="Sem 5"
+                        className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                       />
                     </div>
                     <select
                       value={resForm.category}
                       onChange={(e) => setResForm({ ...resForm, category: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                     >
                       {RESOURCE_CATEGORIES.map((c) => (
-                        <option key={c}>{c}</option>
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
                       ))}
                     </select>
                     <textarea
-                      rows={4}
+                      rows={3}
                       value={resForm.notes}
                       onChange={(e) => setResForm({ ...resForm, notes: e.target.value })}
-                      placeholder="Inline notes, formulas, or description..."
-                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
+                      placeholder="Optional description or text notes..."
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                     />
-                    <div>
-                      <label className="block text-[11px] text-neutral-600 mb-1">
-                        PDF / File Attachment (uploads to `{STORAGE_BUCKET}`)
-                      </label>
-                      <input
-                        type="file"
-                        onChange={(e) => setResFile(e.target.files?.[0] || null)}
-                        className="w-full text-xs"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="submit"
-                        disabled={resSaving}
-                        className="flex-1 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
-                      >
-                        {resSaving ? "Saving..." : editingResId ? "Update Resource" : "Publish Resource"}
-                      </button>
-                      {editingResId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingResId(null);
-                            setResForm({
-                              title: "",
-                              subject: subjects[0]?.code || "CS301",
-                              semester: "Semester 5",
-                              category: "PYQ Papers",
-                              notes: "",
-                            });
-                            setResFile(null);
-                          }}
-                          className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
+                    <input
+                      type="url"
+                      value={resForm.file_url}
+                      onChange={(e) => setResForm({ ...resForm, file_url: e.target.value })}
+                      placeholder="External PDF URL (optional)"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
+                    />
+                    {sb.isConfigured && (
+                      <div>
+                        <label className="block text-[11px] text-neutral-600 mb-1">
+                          Upload PDF/File to pyq-notes bucket
+                        </label>
+                        <input
+                          type="file"
+                          onChange={(e) => setResFile(e.target.files?.[0] || null)}
+                          className="w-full text-xs"
+                        />
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={resSaving}
+                      className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
+                    >
+                      {resSaving ? "Uploading..." : editingResId ? "Update Resource" : "Publish Resource"}
+                    </button>
                   </form>
 
                   <div className="lg:col-span-7 space-y-2.5">
-                    {resources.map((r) => (
-                      <div
-                        key={r.id}
-                        className="border border-neutral-200 rounded-xl p-3.5 flex items-start justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <span className="text-[10px] font-mono text-neutral-500">
-                            {r.subject} • {r.category} • {r.semester}
-                          </span>
-                          <p className="text-xs font-semibold text-neutral-900 truncate">
-                            {r.title}
-                          </p>
-                          <p className="text-[11px] font-mono text-neutral-500">
-                            {r.file_name || "No file"} • {formatBytes(r.file_size)}
-                          </p>
+                    {resources.length === 0 ? (
+                      <p className="text-xs text-neutral-400">No resources published yet.</p>
+                    ) : (
+                      resources.map((r) => (
+                        <div
+                          key={r.id}
+                          className="p-3 rounded-lg border border-neutral-200 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-neutral-900 truncate">
+                              {r.title}
+                            </p>
+                            <p className="text-[11px] font-mono text-neutral-500">
+                              {r.subject} · {r.category} · {r.semester}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => {
+                                setEditingResId(r.id);
+                                setResForm({
+                                  title: r.title,
+                                  subject: r.subject,
+                                  semester: r.semester,
+                                  category: r.category,
+                                  notes: r.notes || "",
+                                  file_url: r.file_url || "",
+                                });
+                              }}
+                              className="p-1.5 text-neutral-500 hover:text-neutral-900"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteResource(r)}
+                              className="p-1.5 text-neutral-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => {
-                              setEditingResId(r.id);
-                              setResForm({
-                                title: r.title,
-                                subject: r.subject,
-                                semester: r.semester,
-                                category: r.category,
-                                notes: r.notes || "",
-                              });
-                            }}
-                            className="p-1.5 rounded-md text-neutral-500 hover:bg-neutral-100"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteResource(r)}
-                            className="p-1.5 rounded-md text-neutral-400 hover:text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
 
-              {/* TAB 2: SPONSORS & BANNERS */}
+              {/* TAB 2: SPONSORS */}
               {adminTab === "sponsors" && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                   <form
@@ -5134,7 +5148,7 @@ function AdminBackendModal({
                     className="lg:col-span-5 bg-neutral-50 border border-neutral-200 rounded-xl p-4 space-y-3 self-start"
                   >
                     <h4 className="text-xs font-semibold text-neutral-900">
-                      {editingSpId ? "Edit Sponsor Banner" : "Add Sponsor Banner"}
+                      {editingSpId ? "Edit Sponsor" : "Add Sponsor Banner"}
                     </h4>
                     <input
                       type="text"
@@ -5144,11 +5158,11 @@ function AdminBackendModal({
                       className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                       required
                     />
-                    <textarea
-                      rows={2}
+                    <input
+                      type="text"
                       value={spForm.tagline}
                       onChange={(e) => setSpForm({ ...spForm, tagline: e.target.value })}
-                      placeholder="Short monochrome-friendly tagline..."
+                      placeholder="Short tagline..."
                       className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                       required
                     />
@@ -5156,110 +5170,156 @@ function AdminBackendModal({
                       type="url"
                       value={spForm.link_url}
                       onChange={(e) => setSpForm({ ...spForm, link_url: e.target.value })}
-                      placeholder="External Link URL (https://...)"
-                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
+                      placeholder="Destination URL (https://...)"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                     />
                     <input
                       type="url"
                       value={spForm.image_url}
                       onChange={(e) => setSpForm({ ...spForm, image_url: e.target.value })}
-                      placeholder="Optional Logo / Image URL"
-                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
+                      placeholder="Logo Image URL (optional)"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                     />
                     <label className="flex items-center gap-2 text-xs text-neutral-700">
                       <input
                         type="checkbox"
                         checked={spForm.is_active}
                         onChange={(e) => setSpForm({ ...spForm, is_active: e.target.checked })}
-                        className="accent-neutral-900"
                       />
-                      Active on Dashboard & PYQs page
+                      Active (display on Dashboard & PYQs)
                     </label>
                     <button
                       type="submit"
-                      className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+                      className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium"
                     >
                       {editingSpId ? "Update Sponsor" : "Save Sponsor"}
                     </button>
                   </form>
 
                   <div className="lg:col-span-7 space-y-2.5">
-                    {sponsors.map((sp) => (
-                      <div
-                        key={sp.id}
-                        className="border border-neutral-200 rounded-xl p-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                                sp.is_active
-                                  ? "bg-neutral-900 text-white"
-                                  : "bg-neutral-100 text-neutral-500"
-                              }`}
-                            >
-                              {sp.is_active ? "ACTIVE" : "PAUSED"}
-                            </span>
+                    {sponsors.length === 0 ? (
+                      <p className="text-xs text-neutral-400">No sponsors configured.</p>
+                    ) : (
+                      sponsors.map((sp) => (
+                        <div
+                          key={sp.id}
+                          className="p-3 rounded-lg border border-neutral-200 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
                             <p className="text-xs font-semibold text-neutral-900 truncate">
                               {sp.name}
                             </p>
+                            <p className="text-[11px] text-neutral-500 truncate">{sp.tagline}</p>
                           </div>
-                          <p className="text-xs text-neutral-600 mt-1 line-clamp-1">{sp.tagline}</p>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={() => toggleSponsorActive(sp)}
+                              className={`px-2 py-1 rounded text-[10px] font-mono border ${
+                                sp.is_active
+                                  ? "bg-neutral-900 text-white border-neutral-900"
+                                  : "bg-white text-neutral-500 border-neutral-200"
+                              }`}
+                            >
+                              {sp.is_active ? "Active" : "Paused"}
+                            </button>
+                            <button
+                              onClick={() => deleteSponsor(sp)}
+                              className="p-1 text-neutral-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            onClick={() => toggleSponsorActive(sp)}
-                            className="px-2.5 py-1 rounded-md border border-neutral-200 text-[11px] font-medium hover:bg-neutral-50"
-                          >
-                            {sp.is_active ? "Pause" : "Activate"}
-                          </button>
-                          <button
-                            onClick={() => {
-                              setEditingSpId(sp.id);
-                              setSpForm({
-                                name: sp.name,
-                                tagline: sp.tagline,
-                                link_url: sp.link_url || "",
-                                image_url: sp.image_url || "",
-                                is_active: Boolean(sp.is_active),
-                              });
-                            }}
-                            className="p-1.5 rounded-md text-neutral-500 hover:bg-neutral-100"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => deleteSponsor(sp)}
-                            className="p-1.5 rounded-md text-neutral-400 hover:text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                    {sponsors.length === 0 && (
-                      <p className="text-xs text-neutral-500 text-center py-8">
-                        No sponsors configured.
-                      </p>
+                      ))
                     )}
                   </div>
                 </div>
               )}
 
-              {/* TAB 3: SUPABASE SETUP & SQL GUIDE */}
+              {/* TAB 3: CREATOR & CONTACT */}
+              {adminTab === "creator" && (
+                <div className="max-w-xl space-y-4">
+                  <form
+                    onSubmit={handleSaveCreator}
+                    className="bg-neutral-50 border border-neutral-200 rounded-xl p-5 space-y-3.5"
+                  >
+                    <div>
+                      <h4 className="text-xs font-semibold text-neutral-900">
+                        Creator Credit & Contact Email
+                      </h4>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                        Displayed cleanly in the sidebar, Dashboard footer, and Profile page so
+                        students know who built BITMate and how to reach you.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                        Your Name / Handle
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorForm.creator_name}
+                        onChange={(e) =>
+                          setCreatorForm({ ...creatorForm, creator_name: e.target.value })
+                        }
+                        placeholder="e.g., Shubham Singh"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                        Short Tagline (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorForm.creator_tagline}
+                        onChange={(e) =>
+                          setCreatorForm({ ...creatorForm, creator_tagline: e.target.value })
+                        }
+                        placeholder="e.g., Built for BIT engineering students"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                        Contact Email
+                      </label>
+                      <input
+                        type="email"
+                        value={creatorForm.contact_email}
+                        onChange={(e) =>
+                          setCreatorForm({ ...creatorForm, contact_email: e.target.value })
+                        }
+                        placeholder="yourname@gmail.com"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={creatorSaving}
+                      className="px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
+                    >
+                      {creatorSaving ? "Saving..." : "Save Creator Info"}
+                    </button>
+                  </form>
+
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-mono uppercase text-neutral-500">Live Preview</p>
+                    <CreatorCreditBanner siteSettings={creatorForm} />
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: SUPABASE SETUP & SQL GUIDE */}
               {adminTab === "setup" && (
                 <div className="space-y-4">
                   <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-4 space-y-3">
                     <h4 className="text-xs font-semibold text-neutral-900">
-                      Runtime Supabase Connection
+                      Runtime Supabase Override (Optional)
                     </h4>
-                    <p className="text-[11px] text-neutral-600">
-                      URLs are automatically normalized to base origin (stripping{" "}
-                      <code className="font-mono">/rest/v1</code>) to prevent PGRST125 errors.
-                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <input
-                        type="text"
+                        type="url"
                         value={cfgUrl}
                         onChange={(e) => setCfgUrl(e.target.value)}
                         placeholder="https://xxxx.supabase.co"
@@ -5269,49 +5329,32 @@ function AdminBackendModal({
                         type="password"
                         value={cfgKey}
                         onChange={(e) => setCfgKey(e.target.value)}
-                        placeholder="Supabase Anon Public Key"
+                        placeholder="Supabase Anon Key"
                         className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
                       />
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => {
-                          onSaveSupabaseCfg({
-                            url: normalizeSupabaseUrl(cfgUrl),
-                            anonKey: cfgKey.trim(),
-                          });
-                          setTimeout(onRefreshCloud, 200);
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
-                      >
-                        Save & Connect
-                      </button>
-                      <button
-                        onClick={() => {
-                          setCfgUrl("");
-                          setCfgKey("");
-                          onSaveSupabaseCfg({ url: "", anonKey: "" });
-                        }}
-                        className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs text-neutral-700 hover:bg-neutral-50"
-                      >
-                        Clear (Offline Mode)
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => onSaveSupabaseCfg({ url: cfgUrl, anonKey: cfgKey })}
+                      className="px-3.5 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium"
+                    >
+                      Save Keys
+                    </button>
                   </div>
 
-                  <div className="border border-neutral-200 rounded-xl overflow-hidden">
-                    <div className="px-4 py-2.5 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-neutral-900">
-                        1-Click Copyable SQL Setup Guide
-                      </span>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-semibold text-neutral-900">
+                        1-Click Supabase SQL Setup Guide
+                      </h4>
                       <button
                         onClick={copySql}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium"
                       >
-                        <Copy className="w-3.5 h-3.5" /> Copy SQL
+                        <Copy className="w-3.5 h-3.5" />
+                        {copiedSql ? "Copied!" : "Copy SQL"}
                       </button>
                     </div>
-                    <pre className="p-4 text-[11px] font-mono text-neutral-800 bg-white overflow-x-auto max-h-72 leading-relaxed">
+                    <pre className="p-4 rounded-xl bg-neutral-900 text-neutral-100 text-[11px] font-mono overflow-x-auto max-h-80">
                       {SUPABASE_SQL_SETUP}
                     </pre>
                   </div>

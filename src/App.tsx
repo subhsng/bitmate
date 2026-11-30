@@ -37,11 +37,16 @@ import {
   Smartphone,
   CheckCircle2,
   Filter,
+  Folder,
+  FolderOpen,
 } from "lucide-react";
 
 // ============================================================================
 // 1. SUPABASE CONFIGURATION (Pre-fill before deploying, or leave blank for offline)
 // ============================================================================
+const DEFAULT_SUPABASE_URL = "";
+const DEFAULT_SUPABASE_ANON_KEY = "";
+
 const STORAGE_BUCKET = "pyq-notes";
 const STORAGE_KEY = "bitmate_workspace_v3";
 const RESOURCES_KEY = "bitmate_local_resources_v3";
@@ -62,7 +67,16 @@ const WEEKDAYS = [
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-const RESOURCE_CATEGORIES = ["PYQ Papers", "Lecture Notes", "Lab Manuals", "Formula Sheets"];
+const RESOURCE_CATEGORIES = ["PYQ", "Notes", "Lab Manual", "Books"];
+
+function normalizeResourceCategory(raw) {
+  const val = (raw || "").trim().toLowerCase();
+  if (val === "pyq" || val === "pyq papers" || val === "pyqs") return "PYQ";
+  if (val === "notes" || val === "lecture notes") return "Notes";
+  if (val === "lab manual" || val === "lab manuals") return "Lab Manual";
+  if (val === "books" || val === "book" || val === "formula sheets") return "Books";
+  return "Notes";
+}
 
 const GRADE_POINTS = {
   O: 10,
@@ -590,8 +604,17 @@ function computeSemesterStats(semester, threshold) {
 const SUPABASE_SQL_SETUP = `-- BITMate Supabase Schema, Permissions & Row-Level Security Setup
 -- Run this in your Supabase SQL Editor
 
--- 0. Schema usage grants
+-- 0. Set your Admin email (ONLY edit this one line!)
+create or replace function public.is_bitmate_admin()
+returns boolean
+language sql
+stable
+as $$
+  select lower(coalesce(auth.jwt() ->> 'email', '')) = lower('your-admin-email@gmail.com');
+$$;
+
 grant usage on schema public to anon, authenticated;
+grant execute on function public.is_bitmate_admin() to anon, authenticated;
 
 -- 1. Student Workspaces (Cross-device sync for User ID + PIN accounts)
 create table if not exists public.student_workspaces (
@@ -612,7 +635,7 @@ create policy "Students manage own workspace"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
--- 2. PYQs & Notes Resources Table
+-- 2. PYQs, Notes, Lab Manuals & Books Table ("resources")
 create table if not exists public.resources (
   id uuid primary key default gen_random_uuid(),
   title text not null,
@@ -635,13 +658,12 @@ drop policy if exists "Anyone can read resources" on public.resources;
 create policy "Anyone can read resources"
   on public.resources for select using (true);
 
--- Replace YOUR_ADMIN_UID_HERE with your Supabase Auth Admin User UUID
 drop policy if exists "Admin manages resources" on public.resources;
 create policy "Admin manages resources"
   on public.resources for all
   to authenticated
-  using (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
-  with check (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
+  using (public.is_bitmate_admin())
+  with check (public.is_bitmate_admin());
 
 -- 3. Sponsors & Banners Table
 create table if not exists public.sponsors (
@@ -666,8 +688,8 @@ drop policy if exists "Admin manages sponsors" on public.sponsors;
 create policy "Admin manages sponsors"
   on public.sponsors for all
   to authenticated
-  using (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
-  with check (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
+  using (public.is_bitmate_admin())
+  with check (public.is_bitmate_admin());
 
 -- 4. Site Settings (Creator Credit & Contact Email)
 create table if not exists public.site_settings (
@@ -690,13 +712,13 @@ drop policy if exists "Admin manages site_settings" on public.site_settings;
 create policy "Admin manages site_settings"
   on public.site_settings for all
   to authenticated
-  using (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
-  with check (auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
+  using (public.is_bitmate_admin())
+  with check (public.is_bitmate_admin());
 
--- 5. Public Storage Bucket for PYQ PDFs & Notes
+-- 5. Public Storage Bucket for PDFs
 insert into storage.buckets (id, name, public)
 values ('pyq-notes', 'pyq-notes', true)
-on conflict (id) do nothing;
+on conflict (id) do update set public = true;
 
 drop policy if exists "Public read pyq-notes" on storage.objects;
 create policy "Public read pyq-notes"
@@ -707,8 +729,8 @@ drop policy if exists "Admin upload/delete pyq-notes" on storage.objects;
 create policy "Admin upload/delete pyq-notes"
   on storage.objects for all
   to authenticated
-  using (bucket_id = 'pyq-notes' and auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid)
-  with check (bucket_id = 'pyq-notes' and auth.uid() = 'YOUR_ADMIN_UID_HERE'::uuid);
+  using (bucket_id = 'pyq-notes' and public.is_bitmate_admin())
+  with check (bucket_id = 'pyq-notes' and public.is_bitmate_admin());
 
 -- 6. Reload PostgREST schema cache
 notify pgrst, 'reload schema';
@@ -1040,7 +1062,7 @@ export default function App() {
   // ---- Navigation & Modals ----
   const [activeTab, setActiveTab] = useState("dashboard"); // dashboard | schedule | simulator | academics | pyqs | profile | subject_detail
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
-  const [pyqSubjectFilter, setPyqSubjectFilter] = useState("All");
+  const [pyqSubjectFilter, setPyqSubjectFilter] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showCutDateModal, setShowCutDateModal] = useState(false);
   const [cutModalDate, setCutModalDate] = useState(() => formatDateKey(new Date()));
@@ -1280,8 +1302,8 @@ export default function App() {
     setActiveTab("subject_detail");
   };
 
-  const openPyqsForSubject = (subjectCode = "All") => {
-    setPyqSubjectFilter(subjectCode);
+  const openPyqsForSubject = (subjectCode = null) => {
+    setPyqSubjectFilter(subjectCode === "All" ? null : subjectCode);
     setActiveTab("pyqs");
   };
 
@@ -1307,7 +1329,7 @@ export default function App() {
     { id: "schedule", label: "Schedule", icon: Calendar },
     { id: "simulator", label: "Simulator", icon: Sliders },
     { id: "academics", label: "Academics", icon: GraduationCap },
-    { id: "pyqs", label: "PYQs & Notes", icon: BookOpen },
+    { id: "pyqs", label: "Resources", icon: BookOpen },
     { id: "profile", label: "Profile & Data", icon: User },
   ];
 
@@ -1361,7 +1383,10 @@ export default function App() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => {
+                    if (item.id === "pyqs") setPyqSubjectFilter(null);
+                    setActiveTab(item.id);
+                  }}
                   className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
                     isActive
                       ? "bg-neutral-900 text-white"
@@ -1477,7 +1502,7 @@ export default function App() {
                   setCutModalDate(formatDateKey(new Date()));
                   setShowCutDateModal(true);
                 }}
-                onOpenPyqs={() => openPyqsForSubject("All")}
+                onOpenPyqs={() => openPyqsForSubject(null)}
                 onOpenAcademics={() => setActiveTab("academics")}
               />
             )}
@@ -1521,7 +1546,7 @@ export default function App() {
                 resources={resources}
                 subjects={activeSemester.subjects}
                 sponsor={activeSponsor}
-                initialSubjectFilter={pyqSubjectFilter}
+                initialSubject={pyqSubjectFilter}
                 onOpenPreview={setPreviewResource}
                 onOpenAdmin={() => setShowAdminModal(true)}
               />
@@ -1569,7 +1594,10 @@ export default function App() {
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => {
+                if (item.id === "pyqs") setPyqSubjectFilter(null);
+                setActiveTab(item.id);
+              }}
               className={`flex flex-col items-center justify-center py-1 rounded-md transition-colors ${
                 isActive ? "text-neutral-900 font-semibold" : "text-neutral-400"
               }`}
@@ -1737,7 +1765,7 @@ function DashboardView({
             onClick={onOpenPyqs}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-50"
           >
-            <BookOpen className="w-3.5 h-3.5" /> PYQs & Notes
+            <BookOpen className="w-3.5 h-3.5" /> Resources
           </button>
         </div>
       </div>
@@ -2904,7 +2932,7 @@ function SubjectDetailView({
           onClick={() => onOpenPyqs(subject.code)}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-50 self-start"
         >
-          <BookOpen className="w-3.5 h-3.5" /> Open {subject.code} PYQs & Notes
+          <BookOpen className="w-3.5 h-3.5" /> Open {subject.code} Resources
         </button>
       </div>
 
@@ -3524,56 +3552,151 @@ function AcademicsView({
 }
 
 // ============================================================================
-// 14. PYQS & NOTES REPOSITORY VIEW
+// 14. RESOURCES REPOSITORY VIEW (SUBJECTS > PYQ / NOTES / LAB MANUAL / BOOKS > PDF)
 // ============================================================================
 function PyqsView({
   resources,
   subjects,
   sponsor,
-  initialSubjectFilter,
+  initialSubject,
   onOpenPreview,
   onOpenAdmin,
 }) {
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [subjectFilter, setSubjectFilter] = useState(initialSubjectFilter || "All");
-  const [semesterFilter, setSemesterFilter] = useState("All");
+  const [selectedSubject, setSelectedSubject] = useState(initialSubject || null);
+  const [selectedCategory, setSelectedCategory] = useState(null);
 
   useEffect(() => {
-    if (initialSubjectFilter) setSubjectFilter(initialSubjectFilter);
-  }, [initialSubjectFilter]);
+    setSelectedSubject(initialSubject || null);
+    setSelectedCategory(null);
+  }, [initialSubject]);
 
-  const subjectOptions = useMemo(() => {
-    const set = new Set(subjects.map((s) => s.code));
-    resources.forEach((r) => r.subject && set.add(r.subject));
-    return ["All", ...Array.from(set)];
-  }, [subjects, resources]);
+  // Build subject directory map from both resources and active semester subjects
+  const subjectFolders = useMemo(() => {
+    const map = {};
+    for (const s of subjects) {
+      const key = s.code.trim().toUpperCase();
+      if (!key) continue;
+      map[key] = {
+        code: key,
+        name: s.name,
+        total: 0,
+        counts: { PYQ: 0, Notes: 0, "Lab Manual": 0, Books: 0 },
+      };
+    }
+    for (const r of resources) {
+      const key = (r.subject || "GENERAL").trim().toUpperCase();
+      const cat = normalizeResourceCategory(r.category);
+      if (!map[key]) {
+        map[key] = {
+          code: key,
+          name: "",
+          total: 0,
+          counts: { PYQ: 0, Notes: 0, "Lab Manual": 0, Books: 0 },
+        };
+      }
+      map[key].total += 1;
+      map[key].counts[cat] = (map[key].counts[cat] || 0) + 1;
+    }
+    return Object.values(map).sort((a, b) => {
+      if (b.total !== a.total) return b.total - a.total;
+      return a.code.localeCompare(b.code);
+    });
+  }, [resources, subjects]);
 
-  const semesterOptions = useMemo(() => {
-    const set = new Set(resources.map((r) => r.semester).filter(Boolean));
-    return ["All", ...Array.from(set)];
-  }, [resources]);
+  const query = search.trim().toLowerCase();
 
-  const filtered = resources.filter((r) => {
-    const q = search.trim().toLowerCase();
-    const matchSearch =
-      !q ||
-      (r.title || "").toLowerCase().includes(q) ||
-      (r.subject || "").toLowerCase().includes(q) ||
-      (r.notes || "").toLowerCase().includes(q);
-    const matchCat = category === "All" || r.category === category;
-    const matchSub = subjectFilter === "All" || r.subject === subjectFilter;
-    const matchSem = semesterFilter === "All" || r.semester === semesterFilter;
-    return matchSearch && matchCat && matchSub && matchSem;
-  });
+  // Global search results (when typing in search bar)
+  const searchResults = useMemo(() => {
+    if (!query) return [];
+    return resources.filter((r) => {
+      const cat = normalizeResourceCategory(r.category);
+      return (
+        (r.title || "").toLowerCase().includes(query) ||
+        (r.subject || "").toLowerCase().includes(query) ||
+        cat.toLowerCase().includes(query) ||
+        (r.semester || "").toLowerCase().includes(query) ||
+        (r.notes || "").toLowerCase().includes(query)
+      );
+    });
+  }, [resources, query]);
+
+  // Resources for current selected subject
+  const subjectResources = useMemo(() => {
+    if (!selectedSubject) return [];
+    return resources.filter(
+      (r) => (r.subject || "GENERAL").trim().toUpperCase() === selectedSubject
+    );
+  }, [resources, selectedSubject]);
+
+  // Resources for current selected subject + category
+  const categoryResources = useMemo(() => {
+    if (!selectedSubject || !selectedCategory) return [];
+    return subjectResources.filter(
+      (r) => normalizeResourceCategory(r.category) === selectedCategory
+    );
+  }, [subjectResources, selectedSubject, selectedCategory]);
+
+  const activeSubjectMeta = subjectFolders.find((f) => f.code === selectedSubject);
+
+  const renderPdfCard = (res) => {
+    const cat = normalizeResourceCategory(res.category);
+    return (
+      <div
+        key={res.id}
+        className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-neutral-300 transition-colors"
+      >
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="px-2 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-[10px] font-mono text-neutral-700">
+              {cat}
+            </span>
+            <span className="text-[11px] font-mono text-neutral-500">
+              {res.subject} {res.semester ? `· ${res.semester}` : ""}
+            </span>
+          </div>
+          <div className="flex items-start gap-2.5 pt-0.5">
+            <FileText className="w-4 h-4 text-neutral-500 mt-0.5 shrink-0" />
+            <h4 className="text-sm font-semibold text-neutral-900 leading-snug">{res.title}</h4>
+          </div>
+          {res.notes && <p className="text-xs text-neutral-500 line-clamp-2">{res.notes}</p>}
+        </div>
+
+        <div className="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-mono text-neutral-400 truncate">
+            {res.file_name ? `${res.file_name} (${formatBytes(res.file_size)})` : "PDF / Note"}
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => onOpenPreview(res)}
+              className="px-2.5 py-1.5 rounded-md border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+            >
+              Preview
+            </button>
+            {res.file_url && (
+              <a
+                href={res.file_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="p-1.5 rounded-md bg-neutral-900 text-white hover:bg-neutral-800"
+                title="Open / Download PDF"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-neutral-900">PYQs & Notes</h2>
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900">Resources</h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Search past papers, lecture notes, lab manuals, and formula sheets.
+            Organized by Subjects → PYQ / Notes / Lab Manual / Books → PDF.
           </p>
         </div>
         <button
@@ -3586,111 +3709,208 @@ function PyqsView({
 
       <SponsorCard sponsor={sponsor} />
 
-      {/* Search & Filters */}
-      <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-        <div className="sm:col-span-5 relative">
+      {/* Search Bar & Breadcrumb Navigation */}
+      <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
+        <div className="relative">
           <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by title, subject, or notes..."
-            className="w-full pl-8 pr-3 py-2 rounded-lg border border-neutral-200 text-xs"
+            placeholder="Quick search any PDF, subject, or folder..."
+            className="w-full pl-8 pr-8 py-2 rounded-lg border border-neutral-200 text-xs"
           />
+          {search && (
+            <button
+              onClick={() => setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
-        <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="sm:col-span-3 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
-        >
-          <option value="All">All Categories</option>
-          {RESOURCE_CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
-          value={subjectFilter}
-          onChange={(e) => setSubjectFilter(e.target.value)}
-          className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
-        >
-          {subjectOptions.map((s) => (
-            <option key={s} value={s}>
-              {s === "All" ? "All Subjects" : s}
-            </option>
-          ))}
-        </select>
-        <select
-          value={semesterFilter}
-          onChange={(e) => setSemesterFilter(e.target.value)}
-          className="sm:col-span-2 px-3 py-2 rounded-lg border border-neutral-200 text-xs bg-white"
-        >
-          {semesterOptions.map((s) => (
-            <option key={s} value={s}>
-              {s === "All" ? "All Sems" : s}
-            </option>
-          ))}
-        </select>
+
+        {/* Breadcrumbs */}
+        {!query && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <button
+              onClick={() => {
+                setSelectedSubject(null);
+                setSelectedCategory(null);
+              }}
+              className={`font-medium transition-colors ${
+                !selectedSubject
+                  ? "text-neutral-900 font-semibold"
+                  : "text-neutral-500 hover:text-neutral-900"
+              }`}
+            >
+              Subjects
+            </button>
+
+            {selectedSubject && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                <button
+                  onClick={() => setSelectedCategory(null)}
+                  className={`font-mono transition-colors ${
+                    !selectedCategory
+                      ? "text-neutral-900 font-semibold"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }`}
+                >
+                  {selectedSubject}
+                </button>
+              </>
+            )}
+
+            {selectedCategory && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                <span className="font-semibold text-neutral-900">{selectedCategory}</span>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Resource Cards */}
-      {filtered.length === 0 ? (
-        <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-10 text-center space-y-2">
-          <FileText className="w-6 h-6 text-neutral-400 mx-auto" />
-          <p className="text-sm font-semibold text-neutral-900">No resources available yet</p>
-          <p className="text-xs text-neutral-500">
-            Upload PYQ PDFs, lecture notes, or formula sheets from the Admin Backend.
-          </p>
+      {/* SEARCH RESULTS MODE */}
+      {query ? (
+        searchResults.length === 0 ? (
+          <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-10 text-center text-xs text-neutral-500">
+            No PDFs matched &ldquo;{search}&rdquo;.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {searchResults.map(renderPdfCard)}
+          </div>
+        )
+      ) : !selectedSubject ? (
+        /* LEVEL 1: SUBJECT FOLDERS */
+        subjectFolders.length === 0 ? (
+          <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-10 text-center space-y-2">
+            <Folder className="w-6 h-6 text-neutral-400 mx-auto" />
+            <p className="text-sm font-semibold text-neutral-900">No subject folders yet</p>
+            <p className="text-xs text-neutral-500">
+              Upload PYQs, Notes, Lab Manuals, or Books from the Admin Backend to create subject folders automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {subjectFolders.map((folder) => (
+              <button
+                key={folder.code}
+                onClick={() => {
+                  setSelectedSubject(folder.code);
+                  setSelectedCategory(null);
+                }}
+                className="text-left bg-white border border-neutral-200 rounded-xl p-4 hover:border-neutral-400 transition-colors space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-neutral-100 border border-neutral-200 flex items-center justify-center shrink-0">
+                      <Folder className="w-4 h-4 text-neutral-700" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold font-mono text-neutral-900 truncate">
+                        {folder.code}
+                      </p>
+                      {folder.name && (
+                        <p className="text-[11px] text-neutral-500 truncate">{folder.name}</p>
+                      )}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-neutral-100 font-mono text-[11px] text-neutral-700 shrink-0">
+                    {folder.total} PDF{folder.total !== 1 ? "s" : ""}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1 pt-2 border-t border-neutral-100 text-center">
+                  {RESOURCE_CATEGORIES.map((cat) => (
+                    <div key={cat} className="text-[10px] text-neutral-500">
+                      <span className="font-mono font-semibold text-neutral-800 block">
+                        {folder.counts[cat] || 0}
+                      </span>
+                      <span className="truncate block">{cat.split(" ")[0]}</span>
+                    </div>
+                  ))}
+                </div>
+              </button>
+            ))}
+          </div>
+        )
+      ) : !selectedCategory ? (
+        /* LEVEL 2: CATEGORY FOLDERS INSIDE SELECTED SUBJECT (PYQ / NOTES / LAB MANUAL / BOOKS) */
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => setSelectedSubject(null)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Subjects
+            </button>
+            <span className="text-xs font-mono text-neutral-500">
+              {activeSubjectMeta?.name ? `${selectedSubject} — ${activeSubjectMeta.name}` : selectedSubject}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {RESOURCE_CATEGORIES.map((cat) => {
+              const count = subjectResources.filter(
+                (r) => normalizeResourceCategory(r.category) === cat
+              ).length;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className="text-left bg-white border border-neutral-200 rounded-xl p-5 hover:border-neutral-400 transition-colors space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="w-10 h-10 rounded-lg bg-neutral-100 border border-neutral-200 flex items-center justify-center">
+                      <FolderOpen className="w-5 h-5 text-neutral-700" />
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-neutral-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-neutral-900">{cat}</h3>
+                    <p className="text-xs font-mono text-neutral-500 mt-0.5">
+                      {count} PDF{count !== 1 ? "s" : ""}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {filtered.map((res) => (
-            <div
-              key={res.id}
-              className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-3"
+        /* LEVEL 3: PDFs INSIDE SELECTED SUBJECT > CATEGORY */
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => setSelectedCategory(null)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900"
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-[10px] font-mono text-neutral-700">
-                    {res.category}
-                  </span>
-                  <span className="text-[11px] font-mono text-neutral-500">
-                    {res.subject} · {res.semester}
-                  </span>
-                </div>
-                <h4 className="text-sm font-semibold text-neutral-900">{res.title}</h4>
-                {res.notes && (
-                  <p className="text-xs text-neutral-500 line-clamp-2">{res.notes}</p>
-                )}
-              </div>
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to {selectedSubject} Folders
+            </button>
+            <span className="text-xs font-mono text-neutral-500">
+              {categoryResources.length} file{categoryResources.length !== 1 ? "s" : ""}
+            </span>
+          </div>
 
-              <div className="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-mono text-neutral-400 truncate">
-                  {res.file_name ? `${res.file_name} (${formatBytes(res.file_size)})` : "Text Note"}
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => onOpenPreview(res)}
-                    className="px-2.5 py-1.5 rounded-md border border-neutral-200 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
-                  >
-                    Preview
-                  </button>
-                  {res.file_url && (
-                    <a
-                      href={res.file_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1.5 rounded-md bg-neutral-900 text-white hover:bg-neutral-800"
-                      title="Open / Download"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  )}
-                </div>
-              </div>
+          {categoryResources.length === 0 ? (
+            <div className="bg-white border border-dashed border-neutral-300 rounded-xl p-10 text-center space-y-2">
+              <FileText className="w-6 h-6 text-neutral-400 mx-auto" />
+              <p className="text-sm font-semibold text-neutral-900">
+                No PDFs in {selectedSubject} / {selectedCategory}
+              </p>
+              <p className="text-xs text-neutral-500">
+                Upload PDFs to this folder from the Admin Backend.
+              </p>
             </div>
-          ))}
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {categoryResources.map(renderPdfCard)}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -4577,7 +4797,8 @@ function ResourcePreviewModal({ resource, onClose }) {
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-neutral-900 truncate">{resource.title}</h3>
             <p className="text-[11px] font-mono text-neutral-500">
-              {resource.subject} · {resource.semester} · {resource.category}
+              {resource.subject} · {normalizeResourceCategory(resource.category)}{" "}
+              {resource.semester ? `· ${resource.semester}` : ""}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -4676,9 +4897,9 @@ function AdminBackendModal({
   const [editingResId, setEditingResId] = useState(null);
   const [resForm, setResForm] = useState({
     title: "",
-    subject: subjects[0]?.code || "GEN",
+    subject: subjects[0]?.code || "",
     semester: "Sem 5",
-    category: "PYQ Papers",
+    category: "PYQ",
     notes: "",
     file_url: "",
   });
@@ -4736,7 +4957,7 @@ function AdminBackendModal({
 
   const handleSaveResource = async (e) => {
     e.preventDefault();
-    if (!resForm.title.trim()) return;
+    if (!resForm.title.trim() || !resForm.subject.trim()) return;
     setResSaving(true);
     try {
       let fileMeta = {};
@@ -4752,7 +4973,7 @@ function AdminBackendModal({
 
       const payload = {
         title: resForm.title.trim(),
-        subject: resForm.subject.trim().toUpperCase() || "GEN",
+        subject: resForm.subject.trim().toUpperCase(),
         semester: resForm.semester.trim() || "General",
         category: resForm.category,
         notes: resForm.notes.trim(),
@@ -4786,13 +5007,13 @@ function AdminBackendModal({
       setResFile(null);
       setResForm({
         title: "",
-        subject: subjects[0]?.code || "GEN",
-        semester: "Sem 5",
-        category: "PYQ Papers",
+        subject: resForm.subject,
+        semester: resForm.semester,
+        category: resForm.category,
         notes: "",
         file_url: "",
       });
-      pushToast("Resource saved.");
+      pushToast(`Saved to ${payload.subject} › ${payload.category}.`);
     } catch (err) {
       pushToast(err.message || "Failed to save resource.", "error");
     } finally {
@@ -4988,7 +5209,7 @@ function AdminBackendModal({
             {/* Admin Tabs */}
             <div className="px-5 pt-3 border-b border-neutral-200 flex flex-wrap gap-2 bg-neutral-50">
               {[
-                { id: "resources", label: "PYQs & Notes", icon: FileText },
+                { id: "resources", label: "Resources (PDFs)", icon: FileText },
                 { id: "sponsors", label: "Sponsors & Banners", icon: Megaphone },
                 { id: "creator", label: "Creator & Contact", icon: Mail },
                 { id: "setup", label: "Supabase Setup", icon: Database },
@@ -5019,24 +5240,55 @@ function AdminBackendModal({
                     onSubmit={handleSaveResource}
                     className="lg:col-span-5 bg-neutral-50 border border-neutral-200 rounded-xl p-4 space-y-3 self-start"
                   >
-                    <h4 className="text-xs font-semibold text-neutral-900">
-                      {editingResId ? "Edit Resource" : "Upload PYQ / Note"}
-                    </h4>
-                    <input
-                      type="text"
-                      value={resForm.title}
-                      onChange={(e) => setResForm({ ...resForm, title: e.target.value })}
-                      placeholder="Title (e.g., OS Midsem 2025)"
-                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
-                      required
-                    />
+                    <div>
+                      <h4 className="text-xs font-semibold text-neutral-900">
+                        {editingResId ? "Edit PDF Resource" : "Upload PDF to Subject Folder"}
+                      </h4>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                        Path: Subjects › {resForm.subject.trim().toUpperCase() || "SUBJECT"} ›{" "}
+                        {resForm.category}
+                      </p>
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-medium text-neutral-600 mb-1">
+                          Subject Folder
+                        </label>
+                        <input
+                          type="text"
+                          value={resForm.subject}
+                          onChange={(e) => setResForm({ ...resForm, subject: e.target.value })}
+                          placeholder="e.g., CS301 or OS"
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-medium text-neutral-600 mb-1">
+                          Sub-Folder
+                        </label>
+                        <select
+                          value={resForm.category}
+                          onChange={(e) => setResForm({ ...resForm, category: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
+                        >
+                          {RESOURCE_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
                       <input
                         type="text"
-                        value={resForm.subject}
-                        onChange={(e) => setResForm({ ...resForm, subject: e.target.value })}
-                        placeholder="Subject Code"
-                        className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs font-mono"
+                        value={resForm.title}
+                        onChange={(e) => setResForm({ ...resForm, title: e.target.value })}
+                        placeholder="PDF Title (e.g., Midsem 2025)"
+                        className="col-span-2 px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
+                        required
                       />
                       <input
                         type="text"
@@ -5046,22 +5298,12 @@ function AdminBackendModal({
                         className="px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                       />
                     </div>
-                    <select
-                      value={resForm.category}
-                      onChange={(e) => setResForm({ ...resForm, category: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
-                    >
-                      {RESOURCE_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+
                     <textarea
-                      rows={3}
+                      rows={2}
                       value={resForm.notes}
                       onChange={(e) => setResForm({ ...resForm, notes: e.target.value })}
-                      placeholder="Optional description or text notes..."
+                      placeholder="Optional description or notes..."
                       className="w-full px-3 py-2 rounded-lg border border-neutral-200 bg-white text-xs"
                     />
                     <input
@@ -5074,10 +5316,11 @@ function AdminBackendModal({
                     {sb.isConfigured && (
                       <div>
                         <label className="block text-[11px] text-neutral-600 mb-1">
-                          Upload PDF/File to pyq-notes bucket
+                          Upload PDF to pyq-notes bucket
                         </label>
                         <input
                           type="file"
+                          accept=".pdf,application/pdf,*/*"
                           onChange={(e) => setResFile(e.target.files?.[0] || null)}
                           className="w-full text-xs"
                         />
@@ -5088,7 +5331,7 @@ function AdminBackendModal({
                       disabled={resSaving}
                       className="w-full py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
                     >
-                      {resSaving ? "Uploading..." : editingResId ? "Update Resource" : "Publish Resource"}
+                      {resSaving ? "Uploading..." : editingResId ? "Update Resource" : "Publish PDF"}
                     </button>
                   </form>
 
@@ -5106,7 +5349,8 @@ function AdminBackendModal({
                               {r.title}
                             </p>
                             <p className="text-[11px] font-mono text-neutral-500">
-                              {r.subject} · {r.category} · {r.semester}
+                              {r.subject} › {normalizeResourceCategory(r.category)}{" "}
+                              {r.semester ? `· ${r.semester}` : ""}
                             </p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
@@ -5116,8 +5360,8 @@ function AdminBackendModal({
                                 setResForm({
                                   title: r.title,
                                   subject: r.subject,
-                                  semester: r.semester,
-                                  category: r.category,
+                                  semester: r.semester || "",
+                                  category: normalizeResourceCategory(r.category),
                                   notes: r.notes || "",
                                   file_url: r.file_url || "",
                                 });
@@ -5186,7 +5430,7 @@ function AdminBackendModal({
                         checked={spForm.is_active}
                         onChange={(e) => setSpForm({ ...spForm, is_active: e.target.checked })}
                       />
-                      Active (display on Dashboard & PYQs)
+                      Active (display on Dashboard & Resources)
                     </label>
                     <button
                       type="submit"

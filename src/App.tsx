@@ -48,9 +48,6 @@ import {
 // ============================================================================
 // 1. SUPABASE CONFIGURATION (Pre-fill before deploying, or leave blank for offline)
 // ============================================================================
-const DEFAULT_SUPABASE_URL = "";
-const DEFAULT_SUPABASE_ANON_KEY = "";
-
 const STORAGE_BUCKET = "pyq-notes";
 const STORAGE_KEY = "bitmate_workspace_v2";
 const RESOURCES_KEY = "bitmate_local_resources_v2";
